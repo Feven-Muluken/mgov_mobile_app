@@ -5,8 +5,8 @@
 class ApiConstants {
   // Base URLs
   // Use 127.0.0.1 for localhost testing
-  static const String baseUrl = 'http://192.168.100.141:8000';
-  // static const String baseUrl = 'http://196.189.50.53:8000';
+  // static const String baseUrl = 'http://192.168.100.141:8000';
+  static const String baseUrl = 'http://196.189.50.53:8000';
   static const String apiPath = '/api';
   
   // Full API Base URL
