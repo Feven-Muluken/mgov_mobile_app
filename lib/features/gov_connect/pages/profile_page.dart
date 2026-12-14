@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:mgov_apps/core/theme/brand_colors.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 import 'package:mgov_apps/core/utils/local_storage_stub.dart';
@@ -7,6 +8,7 @@ import 'package:mgov_apps/core/localization/language_model.dart';
 import 'package:mgov_apps/features/gov_connect/pages/about_page.dart';
 import 'package:mgov_apps/features/gov_connect/pages/saved_content_page.dart';
 import 'package:mgov_apps/features/gov_connect/pages/privacy_policy_page.dart';
+import 'package:mgov_apps/modules/notifications/notification_service.dart';
 import '../core/api_service.dart';
 import '../models/user_model.dart';
 
@@ -25,6 +27,7 @@ class _SettingsPageState extends State<SettingsPage> {
   User? _user;
   bool _isLoading = true;
   String? _errorMessage;
+  bool _loginNeeded = false; // retrying cannot help, only logging in again
   
   // --- App Settings States ---
   String _regionPreference = 'Addis Ababa, Oromia';
@@ -62,53 +65,62 @@ class _SettingsPageState extends State<SettingsPage> {
 
   /// Load user profile from API
   Future<void> _loadUserProfile() async {
+    setState(() {
+      _isLoading = true;
+      _errorMessage = null;
+      _loginNeeded = false;
+    });
     try {
-      setState(() {
-        _isLoading = true;
-        _errorMessage = null;
-      });
-
-      // TODO: Get token from secure storage or auth service
-      String token = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ0b2tlbl90eXBlIjoiYWNjZXNzIiwiZXhwIjoxNzYwNzExOTI3LCJpYXQiOjE3NjA3MDgzMjcsImp0aSI6ImExMWYxN2YyODhmZTQ5ZTNhZDJiMDVkMjBjMDhiNGQ5IiwidXNlcl9pZCI6MjB9.h-pCRgPUi6FIUBSKyvhptoZirfHBaknvwsFRBsBfW58';
-      String? accessToken = await getFromLocalStorage('access_token');
-      token = accessToken!;
-      final response = await _apiService.getUserProfile(token: token);
-      
-      if (response.success && response.data != null) {
-        final userData = response.data['user'];
-        if (userData != null) {
-          // Ensure my_gov_connect_preferences is passed to profile if it's at user level
-          if (userData['my_gov_connect_preferences'] != null && 
-              (userData['profile'] == null || userData['profile']['my_gov_connect_preferences'] == null)) {
-            userData['profile'] = userData['profile'] ?? {};
-            userData['profile']['my_gov_connect_preferences'] = userData['my_gov_connect_preferences'];
-          }
-          
-          setState(() {
-            _user = User.fromJson(userData);
-            _isLoading = false;
-          });
-          
-          // Update UI with user data
-          _updateUIWithUserData();
-        } else {
-          setState(() {
-            _errorMessage = 'User data not found in response';
-            _isLoading = false;
-          });
-        }
-      } else {
-        setState(() {
-          _errorMessage = response.message;
-          _isLoading = false;
-        });
+      final token = await getFromLocalStorage('access_token');
+      if (token == null) {
+        _showProfileError('Please log in to see your profile.', loginNeeded: true);
+        return;
       }
-    } catch (e) {
+      final response = await _apiService.getUserProfile(token: token);
+      if (!mounted) return;
+
+      final data = response.data;
+      final userData = response.success && data is Map ? data['user'] : null;
+      if (userData == null) {
+        if (response.statusCode == 401) {
+          _showProfileError('Your login has expired. Please log in again.',
+              loginNeeded: true);
+        } else if (response.statusCode == null) {
+          _showProfileError(
+              'No connection to the server. Check your internet and try again.');
+        } else {
+          _showProfileError('Could not load your profile. Please try again later.');
+        }
+        return;
+      }
+
+      // Ensure my_gov_connect_preferences is passed to profile if it's at user level
+      if (userData['my_gov_connect_preferences'] != null &&
+          (userData['profile'] == null || userData['profile']['my_gov_connect_preferences'] == null)) {
+        userData['profile'] = userData['profile'] ?? {};
+        userData['profile']['my_gov_connect_preferences'] = userData['my_gov_connect_preferences'];
+      }
+
       setState(() {
-        _errorMessage = 'Failed to load profile: $e';
+        _user = User.fromJson(userData);
         _isLoading = false;
       });
+
+      // Update UI with user data
+      _updateUIWithUserData();
+    } catch (e) {
+      debugPrint('Failed to load profile: $e');
+      _showProfileError('Could not load your profile. Please try again later.');
     }
+  }
+
+  void _showProfileError(String message, {bool loginNeeded = false}) {
+    if (!mounted) return;
+    setState(() {
+      _errorMessage = message;
+      _loginNeeded = loginNeeded;
+      _isLoading = false;
+    });
   }
 
   /// Update UI elements with user data
@@ -303,6 +315,19 @@ class _SettingsPageState extends State<SettingsPage> {
     }
   }
 
+  /// Clear all user data from local storage
+  Future<void> _clearLogin() async {
+    await removeFromLocalStorage('user_data');
+    await removeFromLocalStorage('access_token');
+    await removeFromLocalStorage('refresh_token');
+  }
+
+  /// The saved login no longer works: remove it and show the login page.
+  Future<void> _logInAgain() async {
+    await _clearLogin();
+    if (mounted) context.go('/login');
+  }
+
   /// Logout user and clear all stored data
   Future<void> _logout() async {
     try {
@@ -329,10 +354,10 @@ class _SettingsPageState extends State<SettingsPage> {
 
       if (shouldLogout != true) return;
 
-      // Clear all user data from local storage
-      await removeFromLocalStorage('user_data');
-      await removeFromLocalStorage('access_token');
-      await removeFromLocalStorage('refresh_token');
+      // Stop pushes to this phone while the login is still valid
+      await NotificationService.unregisterTokenFromBackend();
+
+      await _clearLogin();
 
       // Show success message
       if (mounted) {
@@ -391,38 +416,12 @@ class _SettingsPageState extends State<SettingsPage> {
       );
     }
 
-    if (_errorMessage != null) {
-      return Center(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(Icons.error_outline, size: 64, color: Colors.red.shade300),
-            const SizedBox(height: 16),
-            Text(
-              'Error loading profile',
-              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              _errorMessage!,
-              textAlign: TextAlign.center,
-              style: TextStyle(color: Colors.grey.shade600),
-            ),
-            const SizedBox(height: 24),
-            ElevatedButton(
-              onPressed: _loadUserProfile,
-              child: const Text('Retry'),
-            ),
-          ],
-        ),
-      );
-    }
-
     return SingleChildScrollView(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            _buildProfileHeader(),
+            // The rest of the page works even when the profile cannot be loaded
+            if (_user == null) _buildProfileNotice() else _buildProfileHeader(),
             // 2. Saved Content Banner
             _buildSavedContentBanner(),
             
@@ -564,8 +563,8 @@ class _SettingsPageState extends State<SettingsPage> {
                   OutlinedButton(
                     onPressed: _logout,
                     style: OutlinedButton.styleFrom(
-                      foregroundColor: Colors.blue.shade700,
-                      side: BorderSide(color: Colors.blue.shade700),
+                      foregroundColor: BrandColors.primary,
+                      side: BorderSide(color: BrandColors.primary),
                       padding: const EdgeInsets.symmetric(vertical: 14),
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(8),
@@ -602,6 +601,35 @@ class _SettingsPageState extends State<SettingsPage> {
 
   // --- Reusable Widget Builders ---
 
+  /// Takes the profile header's place and says why there is no profile.
+  Widget _buildProfileNotice() {
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Colors.orange.shade50,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: Colors.orange.shade200),
+      ),
+      child: Column(
+        children: [
+          Icon(Icons.info_outline, color: Colors.orange.shade800),
+          const SizedBox(height: 8),
+          Text(
+            _errorMessage ?? 'Your profile is not available.',
+            textAlign: TextAlign.center,
+          ),
+          const SizedBox(height: 12),
+          ElevatedButton(
+            onPressed: _loginNeeded ? _logInAgain : _loadUserProfile,
+            child: Text(_loginNeeded ? 'Log in' : 'Retry'),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildProfileHeader() {
     return Container(
       width: double.infinity,
@@ -623,7 +651,7 @@ class _SettingsPageState extends State<SettingsPage> {
           Container(
             padding: const EdgeInsets.all(12.0),
             decoration: BoxDecoration(
-              color: Colors.blue.shade100,
+              color: BrandColors.border,
               shape: BoxShape.circle,
             ),
             child: _user?.profilePicture != null
@@ -636,14 +664,14 @@ class _SettingsPageState extends State<SettingsPage> {
                       errorBuilder: (context, error, stackTrace) => Icon(
                         Icons.person,
                         size: 30,
-                        color: Colors.blue.shade700,
+                        color: BrandColors.primary,
                       ),
                     ),
                   )
                 : Icon(
                     Icons.person,
                     size: 30,
-                    color: Colors.blue.shade700,
+                    color: BrandColors.primary,
                   ),
           ),
           const SizedBox(height: 12),
@@ -675,7 +703,7 @@ class _SettingsPageState extends State<SettingsPage> {
             decoration: BoxDecoration(
               color: _user?.userType == 'citizen' 
                   ? Colors.green.shade100 
-                  : Colors.blue.shade100,
+                  : BrandColors.border,
               borderRadius: BorderRadius.circular(12),
             ),
             child: Text(
@@ -685,7 +713,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 fontWeight: FontWeight.bold,
                 color: _user?.userType == 'citizen' 
                     ? Colors.green.shade700 
-                    : Colors.blue.shade700,
+                    : BrandColors.primary,
               ),
             ),
           ),
@@ -730,9 +758,9 @@ class _SettingsPageState extends State<SettingsPage> {
         margin: const EdgeInsets.all(16.0),
         padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 12.0),
         decoration: BoxDecoration(
-          color: Colors.blue.shade50,
+          color: BrandColors.light,
           borderRadius: BorderRadius.circular(10.0),
-          border: Border.all(color: Colors.blue.shade200),
+          border: Border.all(color: BrandColors.border),
         ),
         child: Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -780,7 +808,7 @@ class _SettingsPageState extends State<SettingsPage> {
     return ListTile(
       leading: Icon(icon, color: Colors.grey.shade700),
       title: Text(title),
-      subtitle: Text(subtitle, style: TextStyle(color: Colors.blue.shade700, fontWeight: FontWeight.w500)),
+      subtitle: Text(subtitle, style: TextStyle(color: BrandColors.primary, fontWeight: FontWeight.w500)),
       trailing: Icon(Icons.arrow_forward_ios, color: Colors.grey.shade400, size: 16),
       onTap: onTap,
     );
@@ -797,12 +825,13 @@ class _SettingsPageState extends State<SettingsPage> {
       trailing: Checkbox(
         value: value,
         onChanged: (bool? newValue) { 
-        if (newValue != null) {
+        if (newValue != null && _user != null) {
           onToggle(newValue); 
         }
       },
-      activeColor: Colors.blue.shade700,
+      activeColor: BrandColors.primary,
     ),
+    enabled: _user != null,
     onTap: () => onToggle(!value), 
       
     );

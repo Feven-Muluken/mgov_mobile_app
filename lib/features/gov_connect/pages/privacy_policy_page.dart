@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:mgov_apps/core/theme/brand_colors.dart';
 
 class PrivacyPolicyPage extends StatelessWidget {
   const PrivacyPolicyPage({super.key});
@@ -161,7 +162,7 @@ class PrivacyPolicyPage extends StatelessWidget {
             _buildContactInfo(
               icon: Icons.location_on_outlined,
               title: 'Address',
-              detail: 'Government Communication Affairs,\nAddis Ababa, Ethiopia',
+              detail: 'Government Communication Service,\nAddis Ababa, Ethiopia',
             ),
             const SizedBox(height: 30),
 
@@ -216,7 +217,7 @@ class PrivacyPolicyPage extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(icon, color: Colors.blue.shade700, size: 24),
+          Icon(icon, color: BrandColors.primary, size: 24),
           const SizedBox(width: 12),
           Expanded(
             child: Column(
@@ -275,7 +276,7 @@ class PrivacyPolicyPage extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(icon, color: Colors.blue.shade700, size: 22),
+          Icon(icon, color: BrandColors.primary, size: 22),
           const SizedBox(width: 12),
           Expanded(
             child: Column(

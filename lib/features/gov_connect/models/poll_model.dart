@@ -1,5 +1,12 @@
 /// Poll Model for Gov Connect App
 
+// Tolerant readers: the backend may send null or a different type; never throw.
+List<String> _stringList(dynamic v) =>
+    v is List ? v.map((e) => e.toString()).toList() : <String>[];
+int _intOf(dynamic v, [int fallback = 0]) => v is int ? v : (int.tryParse('$v') ?? fallback);
+String _textOf(dynamic v, [String fallback = '']) => v == null ? fallback : v.toString();
+Map<String, dynamic> _mapOf(dynamic v) => v is Map ? Map<String, dynamic>.from(v) : <String, dynamic>{};
+
 class Poll {
   final int id;
   final String question;
@@ -43,24 +50,24 @@ class Poll {
 
   factory Poll.fromJson(Map<String, dynamic> json) {
     return Poll(
-      id: json['id'],
-      question: json['question'],
-      description: json['description'] ?? '',
-      options: List<String>.from(json['options'] ?? []),
-      targetUserTypes: List<String>.from(json['target_user_types'] ?? []),
-      targetApps: List<String>.from(json['target_apps'] ?? []),
-      targetRegions: List<String>.from(json['target_regions'] ?? []),
-      status: json['status'],
-      startDate: json['start_date'],
-      endDate: json['end_date'],
-      showResultsAfterVote: json['show_results_after_vote'] ?? false,
-      showResultsBeforeVote: json['show_results_before_vote'] ?? false,
-      author: Author.fromJson(json['author']),
-      voteCount: json['vote_count'] ?? 0,
-      isActive: json['is_active'] ?? false,
-      userHasVoted: json['user_has_voted'] ?? false,
-      createdAt: json['created_at'],
-      updatedAt: json['updated_at'],
+      id: _intOf(json['id']),
+      question: _textOf(json['question'], 'Untitled poll'),
+      description: _textOf(json['description']),
+      options: _stringList(json['options']),
+      targetUserTypes: _stringList(json['target_user_types']),
+      targetApps: _stringList(json['target_apps']),
+      targetRegions: _stringList(json['target_regions']),
+      status: _textOf(json['status']),
+      startDate: json['start_date']?.toString(),
+      endDate: json['end_date']?.toString(),
+      showResultsAfterVote: json['show_results_after_vote'] == true,
+      showResultsBeforeVote: json['show_results_before_vote'] == true,
+      author: Author.fromJson(_mapOf(json['author'])),
+      voteCount: _intOf(json['vote_count']),
+      isActive: json['is_active'] == true,
+      userHasVoted: json['user_has_voted'] == true,
+      createdAt: _textOf(json['created_at']),
+      updatedAt: _textOf(json['updated_at']),
     );
   }
 
@@ -105,11 +112,11 @@ class Author {
 
   factory Author.fromJson(Map<String, dynamic> json) {
     return Author(
-      id: json['id'],
-      username: json['username'],
-      firstName: json['first_name'] ?? '',
-      lastName: json['last_name'] ?? '',
-      displayName: json['display_name'] ?? '',
+      id: _intOf(json['id']),
+      username: _textOf(json['username']),
+      firstName: _textOf(json['first_name']),
+      lastName: _textOf(json['last_name']),
+      displayName: _textOf(json['display_name']),
     );
   }
 

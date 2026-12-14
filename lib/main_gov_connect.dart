@@ -4,6 +4,7 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_database/firebase_database.dart';
 import 'package:mgov_apps/core/utils/local_storage_stub.dart';
 import 'features/gov_connect/gov_connect_app.dart';
+import 'features/gov_connect/pages/notifications_page.dart';
 import 'core/config/firebase_initializer.dart';
 import 'modules/notifications/notification_service.dart';
 import 'package:flutter/foundation.dart';
@@ -39,7 +40,7 @@ Future<void> _startFirebaseServices() async {
       debugPrint('Firebase is not initialized; notifications are disabled.');
       return;
     }
-    await NotificationService.initialize();
+    await NotificationService.initialize(onTap: openNotificationsPage);
     //_printToken();
     // Already logged in from a previous session: make sure the backend has this phone's token.
     await NotificationService.registerTokenWithBackend();

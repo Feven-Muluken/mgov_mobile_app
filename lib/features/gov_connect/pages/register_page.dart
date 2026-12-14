@@ -1,13 +1,14 @@
-import 'package:flutter/material.dart';
 import 'dart:convert';
+
+import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
-import 'package:mgov_apps/core/utils/local_storage_stub.dart';
 import 'package:mgov_apps/core/localization/language_provider.dart';
+import 'package:mgov_apps/core/utils/local_storage_stub.dart';
+import 'package:mgov_apps/core/widgets/auth_widgets.dart';
 import 'package:mgov_apps/features/gov_connect/core/api_service.dart';
+import 'package:mgov_apps/features/gov_connect/core/auth_validators.dart';
 
-
-class SignUpPage extends StatefulWidget{
-
+class SignUpPage extends StatefulWidget {
   const SignUpPage({super.key});
 
   @override
@@ -15,379 +16,196 @@ class SignUpPage extends StatefulWidget{
 }
 
 class _SignUpPageState extends State<SignUpPage> {
+  final _formKey = GlobalKey<FormState>();
 
-final _formKey = GlobalKey<FormState>();
-
-  final TextEditingController _fullNameController = TextEditingController();
+  final TextEditingController _userNameController = TextEditingController();
   final TextEditingController _firstNameController = TextEditingController();
   final TextEditingController _lastNameController = TextEditingController();
   final TextEditingController _emailController = TextEditingController();
   final TextEditingController _phoneController = TextEditingController();
   final TextEditingController _passwordController = TextEditingController();
   final TextEditingController _confirmPasswordController = TextEditingController();
-  bool _obscurePassword = true;
-  bool _obscureConfirmPassword = true;
-  String? _selectedGender;
 
-  Map<String, dynamic>? responseData;
-  String? registeredPhone;
+  bool _loading = false;
+  bool _submitted = false;
+  Map<String, String> _serverErrors = {};
 
-  String _normalizePhoneNumber(String phoneNumber) {
-    final trimmed = phoneNumber.trim();
-    // If phone number starts with "09", remove the leading "0" and add "+251"
-    if (trimmed.startsWith('09')) {
-      return "+251${trimmed.substring(1)}";
+  final ApiService _api = ApiService();
+
+  @override
+  void dispose() {
+    for (final controller in [
+      _userNameController,
+      _firstNameController,
+      _lastNameController,
+      _emailController,
+      _phoneController,
+      _passwordController,
+      _confirmPasswordController,
+    ]) {
+      controller.dispose();
     }
-    // Otherwise, just add "+251" prefix
-    return "+251$trimmed";
+    super.dispose();
   }
 
-  //final TextEditingController otpController = TextEditingController();
-  final List<TextEditingController> _otpControllers = List.generate(6, (_) => TextEditingController());
+  Future<void> _registerUser() async {
+    if (_loading) return;
+    setState(() {
+      _submitted = true;
+      _serverErrors = {};
+    });
+    // Wait a frame so old server messages are gone before checking again.
+    await WidgetsBinding.instance.endOfFrame;
+    if (!mounted || !validateAndReveal(context, _formKey)) return;
+    setState(() => _loading = true);
 
- 
-
-
-Future<Map<String, dynamic>?> getUserDataFromLocalStorage() async {
-  final jsonString = await getFromLocalStorage('response_data');
-  if (jsonString != null && jsonString.isNotEmpty) {
-    //return jsonDecode(jsonString) as Map<String, dynamic>;
-     setState(() {
-        responseData = jsonDecode(jsonString) as Map<String, dynamic>;
-      });
-  }
-  return null;
-}
-
-void _registerUser() async {
-  final apiService = ApiService();
-  
-  // Show loading indicator
-  showDialog(
-    context: context,
-    barrierDismissible: false,
-    builder: (context) => const Center(child: CircularProgressIndicator()),
-  );
-
-  try {
-    final normalizedPhone = _normalizePhoneNumber(_phoneController.text);
-    final response = await apiService.register(
-      userName: _fullNameController.text.trim(),
-      email: _emailController.text.trim(),
-      phone_number: normalizedPhone,
-      password: _passwordController.text.trim(),
-      confirmPassword: _confirmPasswordController.text.trim(),
-      firstName: _firstNameController.text.trim(),
-      lastName: _lastNameController.text.trim(),
-      userType: 'citizen',
-      termAccepted: true,
-      privacyConsent: true,
-    );
-
-    // Close loading dialog
-    if (mounted) Navigator.pop(context);
-
-    if (response.success && response.data != null) {
-      setState(() {
-        responseData = response.data;
-        registeredPhone = normalizedPhone;
-      });
-
-      // Save response data
-      await saveToLocalStorage('response_data', jsonEncode(response.data));
-
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(context.stringsNoListen.success)),
+    try {
+      final phone = AuthValidators.normalizePhone(_phoneController.text)!;
+      final response = await _api.register(
+        userName: _userNameController.text.trim(),
+        email: _emailController.text.trim(),
+        phone_number: phone,
+        password: _passwordController.text.trim(),
+        confirmPassword: _confirmPasswordController.text.trim(),
+        firstName: _firstNameController.text.trim(),
+        lastName: _lastNameController.text.trim(),
+        userType: 'citizen',
+        termAccepted: true,
+        privacyConsent: true,
       );
+      if (!mounted) return;
 
-      // Clear form
-      _formKey.currentState?.reset();
-      _fullNameController.clear();
-      _firstNameController.clear();
-      _lastNameController.clear();
-      _emailController.clear();
-      _phoneController.clear();
-      _passwordController.clear();
-      _confirmPasswordController.clear();
-
-      await Future.delayed(const Duration(seconds: 1));
-
-      // Show OTP dialog
-      _showOtpDialog(context);
-    } else {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text("${context.stringsNoListen.error} ${response.message}")),
-      );
-
-      
-
-      
-    }
-  } catch (e) {
-    // Close loading dialog if still open
-    if (mounted) Navigator.pop(context);
-    
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text("${context.stringsNoListen.error} $e")),
-    );
-  }
-}
-
-Future<void> _verifyOtp(BuildContext context) async {
-  final otp = _otpControllers.map((c) => c.text).join();
- 
-
-  if (otp.length != 6) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(context.stringsNoListen.error)),
-    );
-    return;
-  }
-
-  final apiService = ApiService();
-
-  // Show loading
-  showDialog(
-    context: context,
-    barrierDismissible: false,
-    builder: (context) => const Center(child: CircularProgressIndicator()),
-  );
-
-  
-
-  try {
-    final response = await apiService.verifyOtp(  
-      phone: registeredPhone!.toString(),
-      otp: otp,
-    );
-    print(response);
-    print(registeredPhone!.toString(),);
-    print(otp,);
-    // Close loading dialog
-    if (mounted) Navigator.pop(context);
-    
-    if (response.success) {
-      // Close OTP dialog
-      Navigator.pop(context);
-
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(context.stringsNoListen.success)),
-      );
-
-      context.go('/login'); // redirect after verification
-    } else {
-      // Handle different error types
-      String errorMessage = response.message;
-      
-      // Check if it's a parsing error (server returned non-JSON response)
-      if (errorMessage.toLowerCase().contains('failed to parse response')) {
-        // Extract server error from the message if available
-        if (errorMessage.contains('MultipleObjectsReturned')) {
-          errorMessage = 'Server error: Multiple OTP records found. Please contact support.';
-        } else if (response.statusCode != null && response.statusCode == 500) {
-          errorMessage = 'Server error: Unable to verify OTP. Please try again or contact support.';
-        } else {
-          errorMessage = 'Failed to parse response from server';
-        }
-      } else if (response.statusCode != null && response.statusCode == 500) {
-        // Server error but not a parse error
-        errorMessage = 'Server error: ${response.message}';
+      if (!response.success || response.data == null) {
+        final fields = authFieldErrors(response);
+        setState(() => _serverErrors = fields);
+        await WidgetsBinding.instance.endOfFrame;
+        if (!mounted) return;
+        // Scrolls to the first field the server complained about.
+        if (fields.isNotEmpty) validateAndReveal(context, _formKey);
+        showAuthMessage(context, authFailureMessage(response, context.stringsNoListen));
+        return;
       }
-      
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(errorMessage),
-          backgroundColor: Colors.red,
-          duration: const Duration(seconds: 4),
-        ),
-      );
+
+      await saveToLocalStorage('response_data', jsonEncode(response.data));
+      if (!mounted) return;
+      // 202 means the account exists but is NOT active yet. No message now: the code
+      // dialog opens first, and the "not active" message shows only once it is over.
+      final notActive = response.statusCode == 202 ||
+          (response.data is Map && (response.data as Map)['active'] == false);
+      final username = _userNameController.text.trim();
+      final password = _passwordController.text.trim();
+      _clearForm();
+      setState(() => _loading = false);
+      if (!notActive) {
+        showAuthMessage(context, context.stringsNoListen.success, success: true);
+        if (await _confirmPhone(phone) && mounted) context.go('/login');
+        return;
+      }
+      final verified = await _confirmPhone(phone);
+      if (!mounted) return;
+      if (verified) {
+        showAuthMessage(context, context.stringsNoListen.authAccountActive, success: true);
+        context.go('/login');
+        return;
+      }
+      // Cancelled or stopped without the code: the account stays inactive, so text the
+      // verify link (it still needs the password) and tell the user, however it ended.
+      final s = context.stringsNoListen;
+      final link = await _api.sendActivationLink(username: username, password: password);
+      if (!mounted) return;
+      showAuthMessage(context, link.success ? s.authNotActiveLinkSent : s.authNotActiveNoLink);
+      context.go('/login');
+    } catch (e) {
+      debugPrint('Registration failed: $e');
+      if (mounted) showAuthMessage(context, context.stringsNoListen.authSomethingWrong);
+    } finally {
+      if (mounted) setState(() => _loading = false);
     }
-  } catch (e) {
-    // Close loading dialog if still open
-    if (mounted) Navigator.pop(context);
-    
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text("${context.stringsNoListen.error} $e")),
-    );
-  }
-}
-
-Future<void> _resendOtp(BuildContext context) async {
-  if (registeredPhone == null || registeredPhone!.isEmpty) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(context.stringsNoListen.error)),
-    );
-    return;
   }
 
-  final apiService = ApiService();
-
-  // Show loading
-  showDialog(
-    context: context,
-    barrierDismissible: false,
-    builder: (context) => const Center(child: CircularProgressIndicator()),
-  );
-
-  try {
-    final response = await apiService.resendOtp(
-      phoneNumber: registeredPhone!,
-    );
-
-    // Close loading dialog
-    if (mounted) Navigator.pop(context);
-
-    if (response.success) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(response.data['message'] ?? context.stringsNoListen.success),
-          backgroundColor: Colors.green,
-        ),
-      );
-    } else {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text("${context.stringsNoListen.error} ${response.message}"),
-          backgroundColor: Colors.red,
-        ),
-      );
+  void _clearForm() {
+    _formKey.currentState?.reset();
+    for (final controller in [
+      _userNameController,
+      _firstNameController,
+      _lastNameController,
+      _emailController,
+      _phoneController,
+      _passwordController,
+      _confirmPasswordController,
+    ]) {
+      controller.clear();
     }
-  } catch (e) {
-    // Close loading dialog if still open
-    if (mounted) Navigator.pop(context);
-    
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text("${context.stringsNoListen.error} $e"),
-        backgroundColor: Colors.red,
+    setState(() => _submitted = false);
+  }
+
+  /// True only when the code was verified.
+  Future<bool> _confirmPhone(String phone) async {
+    final code = await showOtpDialog(
+      context,
+      onVerify: (code) async {
+        final response = await _api.verifyOtp(phone: phone, otp: code);
+        if (response.success || !mounted) return null;
+        return authFailureMessage(response, context.stringsNoListen);
+      },
+      onResend: () async {
+        final response = await _api.resendOtp(phoneNumber: phone);
+        if (response.success || !mounted) return null;
+        return authFailureMessage(response, context.stringsNoListen);
+      },
+    );
+    return code != null;
+  }
+
+  /// Checks the whole value, and forgets the server's complaint once it changes.
+  Widget _field({
+    required String field,
+    required String label,
+    required TextEditingController controller,
+    required String? Function(String?) validator,
+    String? hint,
+    IconData? icon,
+    Widget? prefix,
+    bool isPassword = false,
+    bool isLast = false,
+    TextInputType? keyboardType,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: AuthTextField(
+        label: label,
+        hint: hint,
+        icon: icon,
+        prefix: prefix,
+        controller: controller,
+        isPassword: isPassword,
+        keyboardType: keyboardType,
+        textInputAction: isLast ? TextInputAction.done : TextInputAction.next,
+        onSubmitted: isLast ? _registerUser : null,
+        serverError: _serverErrors[field],
+        onChanged: (_) {
+          if (_serverErrors.containsKey(field)) {
+            setState(() => _serverErrors = {..._serverErrors}..remove(field));
+          }
+        },
+        validator: validator,
       ),
     );
   }
-}
 
-// Future<void> _verifyOtp(BuildContext context) async {
-//   final otp = _otpControllers.map((c) => c.text).join(); 
-
-  
-
-//   if (otp.length != 6) {
-//     ScaffoldMessenger.of(context).showSnackBar(
-//       const SnackBar(content: Text("Enter a valid 6-digit code")),
-//     );
-//     return;
-//   }
-
-//   final url = Uri.parse('http://196.189.50.35:8080/api/auth/verify-otp/');
-//   final response = await http.post(
-//     url,
-//     headers: {"Content-Type": "application/json"},
-//     body: jsonEncode({
-//       "phone": responseData!['phone'], 
-//       "otp": otp,
-//     }),
-//   );
-
-//   if (response.statusCode == 200) {
-//     Navigator.pop(context); // close OTP dialog
-//     ScaffoldMessenger.of(context).showSnackBar(
-//       const SnackBar(content: Text("OTP Verified Successfully!")),
-//     );
-//     context.go('/login'); // redirect after verification
-//   } else {
-//     final error = jsonDecode(response.body);
-//     ScaffoldMessenger.of(context).showSnackBar(
-//       SnackBar(content: Text("Error: ${error.toString()}")),
-//     );
-//   }
-// }
-  
-
-
-
-void _showOtpDialog(BuildContext context) {
-  showDialog(
-    context: context,
-    barrierDismissible: true, 
-    builder: (BuildContext context) {
-      return AlertDialog(
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
-        ),
-        title: Text(context.strings.confirmPhoneNumber),
-        content: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              context.strings.otpCodeMessage,
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: 16),
-
-            // OTP Fields
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-              children: List.generate(6, (index) {
-                return Flexible(
-                  child:Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 4),
-                  child: TextField(
-                    controller: _otpControllers[index],
-                    textAlign: TextAlign.center,
-                    keyboardType: TextInputType.number,
-                    maxLength: 1,
-                    decoration: const InputDecoration(
-                      counterText: "", 
-                      border: OutlineInputBorder(),
-                    ),
-                    onChanged: (value) {
-                      if (value.isNotEmpty && index < 5) {
-                        FocusScope.of(context).nextFocus();
-                      }
-                    },
-                  ),
-                  ),
-                );
-              }),
-            ),
-          ],
-        ),
-        ),
-        actions: [
-          ElevatedButton(
-            onPressed: () {
-              _verifyOtp(context);
-            },
-            child: Text(context.strings.verify),
-          ),
-          TextButton(
-            onPressed: () {
-              _resendOtp(context);
-            },
-            child: Text(context.strings.resendCodeIn30s),
-          ),
-        ],
-      );
-    },
-  );
-}
-
-@override
-void initState() {
-    // TODO: implement initState
-    super.initState();
-    getUserDataFromLocalStorage();
-  }
-
-@override  
-Widget build(BuildContext context) {
+  @override
+  Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: Colors.white,
       body: SingleChildScrollView(
         child: Column(
           children: [
-            _buildHeader(context),
-            _buildSignInForm(context),
+            AuthHeader(
+              compact: true,
+              title: context.strings.signup,
+              subtitle: context.strings.createAccount,
+            ),
+            _buildForm(),
             _buildFooter(),
           ],
         ),
@@ -395,539 +213,112 @@ Widget build(BuildContext context) {
     );
   }
 
-  Widget _buildHeader(BuildContext context) {
-    return Stack(
-      children: [
-        Container(
-          height: MediaQuery.of(context).size.height * 0.25, // Adjust height as needed
-          decoration: const BoxDecoration(
-            //color: Color(0xFF003399), // Deep blue color
+  Widget _buildForm() {
+    final s = context.strings;
+    // Read when a field is checked, so it follows the current language.
+    String required(String? v, String Function() message) =>
+        AuthValidators.requiredText(v, message()) ?? '';
+    String? orNull(String message) => message.isEmpty ? null : message;
 
-              color: Colors.white,
-            // borderRadius: BorderRadius.only(
-            //   bottomLeft: Radius.circular(80),
-            // ),
-          ),
-        ),
-        SafeArea(
-          child: Column(
-            children: [
-              _buildLanguageSelector(),
-              const SizedBox(height: 20),
-              Image.asset(
-                'assets/images/logo_transparent.png', 
-                height: 80,
-              ),
-              const SizedBox(height: 20),
-              Text(
-                context.strings.signup,
-                textAlign: TextAlign.center,
-                style: const TextStyle(
-                  fontSize: 32,
-                  fontWeight: FontWeight.bold,
-                  color: Color(0xFF003399)
-                ),
-              ),
-              const SizedBox(height: 8),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 40.0),
-                child: Text(
-                  context.strings.createAccount,
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    fontSize: 16,
-                    color: Color(0xFF003399)
-                  ),
-                ),
-              ),
-
-              
-            ],
-          ),
-        ),
-      ],
-    );
-  }
-
- 
-
-  Widget _buildLanguageSelector() {
     return Padding(
-      padding: const EdgeInsets.only(top: 16.0, right: 24.0),
-      child: Align(
-        alignment: Alignment.centerRight,
-        child:GestureDetector(
-        onTap: () {
-          context.languageProvider.toggleLanguage();
-        },  
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12.0, vertical: 8.0),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(20),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-                const Icon(Icons.language, color: Colors.black54, size: 18),
-                const SizedBox(width: 8),
-                Text(
-                  context.currentLanguage.name,
-                  style: const TextStyle(color: Colors.black54),
-                ),
-                const Icon(Icons.arrow_drop_down, color: Colors.black54),
-              ],
-          ),
-        ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildSignInForm(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.all(24.0),
+      padding: const EdgeInsets.fromLTRB(24, 12, 24, 8),
       child: Form(
-      key: _formKey,  
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          const SizedBox(height: 32),
-
-          Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+        key: _formKey,
+        autovalidateMode:
+            _submitted ? AutovalidateMode.onUserInteraction : AutovalidateMode.disabled,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text(
-              "${context.strings.userName}(*)",
-              style: const TextStyle(
-                fontWeight: FontWeight.bold,
-                color: Colors.black87,
-              ),
+            _field(
+              field: 'username',
+              label: '${s.userName}(*)',
+              hint: s.enterUserName,
+              controller: _userNameController,
+              validator: (v) => AuthValidators.newUserName(v, context.stringsNoListen),
             ),
-            const SizedBox(height: 8),
-            TextFormField(
-              controller: _fullNameController,
-              decoration: InputDecoration(
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(10),
-                  borderSide: BorderSide.none,
-                ),
-                filled: true,
-                fillColor: Colors.grey[200],
-                contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
-                hintText: context.strings.enterUserName,
-              ),
-              validator: (value) =>
-                          value == null || value.isEmpty ? context.strings.fullNameRequired : null,
-            ),
-          ],
-        ),
-
-          const SizedBox(height: 24,),
-
-          Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              "${context.strings.firstName}(*)",
-              style: const TextStyle(
-                fontWeight: FontWeight.bold,
-                color: Colors.black87,
-              ),
-            ),
-            const SizedBox(height: 8),
-            TextFormField(
+            _field(
+              field: 'first_name',
+              label: '${s.firstName}(*)',
+              hint: s.enterFirstName,
               controller: _firstNameController,
-              decoration: InputDecoration(
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(10),
-                  borderSide: BorderSide.none,
-                ),
-                filled: true,
-                fillColor: Colors.grey[200],
-                contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
-                hintText: context.strings.enterFirstName,
-              ),
-              validator: (value) =>
-                          value == null || value.isEmpty ? context.strings.firstNameRequired : null,
+              validator: (v) =>
+                  orNull(required(v, () => context.stringsNoListen.firstNameRequired)),
             ),
-          ],
-        ),
-
-          const SizedBox(height: 24,),
-
-          Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              "${context.strings.lastName}(*)",
-              style: const TextStyle(
-                fontWeight: FontWeight.bold,
-                color: Colors.black87,
-              ),
-            ),
-            const SizedBox(height: 8),
-            TextFormField(
+            _field(
+              field: 'last_name',
+              label: '${s.lastName}(*)',
+              hint: s.enterLastName,
               controller: _lastNameController,
-              decoration: InputDecoration(
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(10),
-                  borderSide: BorderSide.none,
+              validator: (v) =>
+                  orNull(required(v, () => context.stringsNoListen.lastNameRequired)),
+            ),
+            _field(
+              field: 'phone_number',
+              label: '${s.phoneNumber}(*)',
+              hint: s.enterPhoneNumber,
+              controller: _phoneController,
+              keyboardType: TextInputType.phone,
+              prefix: const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 12),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text('+251', style: TextStyle(fontWeight: FontWeight.bold)),
+                  ],
                 ),
-                filled: true,
-                fillColor: Colors.grey[200],
-                contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
-                hintText: context.strings.enterLastName,
               ),
-              validator: (value) =>
-                          value == null || value.isEmpty ? context.strings.lastNameRequired : null,
+              validator: (v) => AuthValidators.phone(v, context.stringsNoListen),
             ),
-          ],
-        ),
-
-          const SizedBox(height: 24,),
-          _buildPhoneNumberField(),
-          const SizedBox(height: 24),
-
-          Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              context.strings.emailAddressOptional,
-              style: const TextStyle(
-                fontWeight: FontWeight.bold,
-                color: Colors.black87,
-              ),
-            ),
-            const SizedBox(height: 8),
-            TextFormField(
+            _field(
+              field: 'email',
+              label: s.emailAddressOptional,
+              hint: s.enterEmailAddress,
               controller: _emailController,
-              decoration: InputDecoration(
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(10),
-                  borderSide: BorderSide.none,
-                ),
-                filled: true,
-                fillColor: Colors.grey[200],
-                contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
-                hintText: context.strings.enterEmailAddress,
-              ),
-              
-              validator: (value) {
-                        if (value != null && value.isNotEmpty) {
-                          final emailRegex = RegExp(r'^[\w-\.]+@([\w-]+\.)+[\w-]{2,4}$');
-                          if (!emailRegex.hasMatch(value)) {
-                            return context.strings.validEmailAddress;
-                          }
-                        }
-                        return null; 
-                      },
-                ),
-              ],
+              keyboardType: TextInputType.emailAddress,
+              validator: (v) =>
+                  AuthValidators.email(v, context.stringsNoListen, optional: true),
             ),
-          const SizedBox(height: 24),
-          // Column(
-          // crossAxisAlignment: CrossAxisAlignment.start,
-          // children: [
-          //   Text(
-          //     context.strings.gender,
-          //     style: const TextStyle(
-          //       fontWeight: FontWeight.bold,
-          //       color: Colors.black87,
-          //     ),
-          //   ),
-
-          //   const SizedBox(height: 8),
-          // DropdownButtonFormField<String>(
-          //             value: _selectedGender,
-          //             items: [
-          //               DropdownMenuItem(
-          //                 value: 'male',
-          //                 child: Text(context.strings.male),
-          //               ),
-          //               DropdownMenuItem(
-          //                 value: 'female',
-          //                 child: Text(context.strings.female),
-          //               ),
-          //             ],
-          //             onChanged: (value) {
-          //               setState(() {
-          //                 _selectedGender = value;
-          //               });
-          //             },
-          //             decoration: InputDecoration(
-          //                 border: OutlineInputBorder(
-          //                   borderRadius: BorderRadius.circular(10),
-          //                   borderSide: BorderSide.none,
-          //                 ),
-          //                 filled: true,
-          //                 fillColor: Colors.grey[200],
-          //                 contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
-          //                 hintText: "Choose Gender",
-          //           ),
-                    
-          //           ),
-          //         ],
-          // ),
-          // const SizedBox(height: 24,),
-          _buildPasswordField(),
-          const SizedBox(height: 24),
-
-          Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
-              "Repeat Password(*)",
-              style: TextStyle(
-                fontWeight: FontWeight.bold,
-                color: Colors.black87,
-              ),
+            _field(
+              field: 'password',
+              label: '${s.password}(*)',
+              icon: Icons.lock_outline,
+              controller: _passwordController,
+              isPassword: true,
+              validator: (v) => AuthValidators.newPassword(v, context.stringsNoListen),
+            ),
+            _field(
+              field: 'password_confirm',
+              label: '${s.authRepeatPassword}(*)',
+              icon: Icons.lock_outline,
+              controller: _confirmPasswordController,
+              isPassword: true,
+              isLast: true,
+              validator: (v) => AuthValidators.confirmPassword(
+                  v, _passwordController.text, context.stringsNoListen),
             ),
             const SizedBox(height: 8),
-            TextFormField(
-              controller: _confirmPasswordController,
-              obscureText: _obscureConfirmPassword,
-              decoration: InputDecoration(
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(10),
-                  borderSide: BorderSide.none,
-                ),
-                filled: true,
-                fillColor: Colors.grey[200],
-                suffixIcon: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 16.0),
-                  child: IconButton(
-                    icon: Icon(
-                      _obscureConfirmPassword 
-                          ? Icons.visibility_off_outlined 
-                          : Icons.visibility_outlined,
-                      color: Colors.grey[600],
-                    ),
-                    onPressed: () {
-                      setState(() {
-                        _obscureConfirmPassword = !_obscureConfirmPassword;
-                      });
-                    },
-                  ),
-                ),
-              ),
-              validator: (value) {
-                        if (value != _passwordController.text) {
-                          return 'Passwords do not match';
-                        }
-                        return null;
-                      },
+            AuthButton(label: s.signup, loading: _loading, onPressed: _registerUser),
+            const SizedBox(height: 6),
+            Center(child: Text(s.authHaveAccount, style: const TextStyle(color: Colors.grey))),
+            const SizedBox(height: 6),
+            AuthButton(
+              label: s.signin,
+              outlined: true,
+              onPressed: _loading ? null : () => context.go('/login'),
             ),
           ],
         ),
-          const SizedBox(height: 12),
-          // Align(
-          //   alignment: Alignment.centerRight,
-          //   child: TextButton(
-          //     onPressed: () {
-          //       // Handle forgot password logic
-          //     },
-          //     child: const Text(
-          //       "Forgot Password?",
-          //       style: TextStyle(
-          //         color: Color(0xFF003399),
-          //       ),
-          //     ),
-          //   ),
-          // ),
-          const SizedBox(height: 24),
-          _buildSignUpButton(context),
-          const SizedBox(height: 16),
-          const Center(
-            child: Text("Have an account?", style: TextStyle(color: Colors.grey)),
-          ),
-          const SizedBox(height: 16),
-          _buildSignInButton(context),
-        ],
-      ),
-      ),
-    );
-  }
-
-  Widget _buildPhoneNumberField() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          "${context.strings.phoneNumber}(*)",
-          style: const TextStyle(
-            fontWeight: FontWeight.bold,
-            color: Colors.black87,
-          ),
-        ),
-        const SizedBox(height: 8),
-        TextFormField(
-          controller: _phoneController,
-          decoration: InputDecoration(
-            border: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(10),
-              borderSide: BorderSide.none,
-            ),
-            filled: true,
-            fillColor: Colors.grey[200],
-            contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
-            prefixIcon: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: const [
-                  Text("+251", style: TextStyle(fontWeight: FontWeight.bold)),
-                  SizedBox(width: 8),
-                  Icon(Icons.arrow_drop_down),
-                ],
-              ),
-            ),
-            hintText: context.strings.enterPhoneNumber,
-          ),
-          validator: (value) {
-                        if (value == null) {
-                          return context.strings.phoneNumberRequired;
-                        }
-                        return null;
-                      },
-        ),
-      ],
-    );
-  }
-
-
-  
-
-  Widget _buildPasswordField() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const Text(
-          "Password(*)",
-          style: TextStyle(
-            fontWeight: FontWeight.bold,
-            color: Colors.black87,
-          ),
-        ),
-        const SizedBox(height: 8),
-        TextFormField(
-          controller: _passwordController,
-          obscureText: _obscurePassword,
-          decoration: InputDecoration(
-            border: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(10),
-              borderSide: BorderSide.none,
-            ),
-            filled: true,
-            fillColor: Colors.grey[200],
-            prefixIcon: const Padding(
-              padding: EdgeInsets.symmetric(horizontal: 16.0),
-              child: Icon(Icons.lock_outline),
-            ),
-            suffixIcon: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16.0),
-              child: IconButton(
-                icon: Icon(
-                  _obscurePassword 
-                      ? Icons.visibility_off_outlined 
-                      : Icons.visibility_outlined,
-                  color: Colors.grey[600],
-                ),
-                onPressed: () {
-                  setState(() {
-                    _obscurePassword = !_obscurePassword;
-                  });
-                },
-              ),
-            ),
-          ),
-          validator: (value) {
-                    if (value == null || value.isEmpty) {
-                      return 'Password is required';
-                    }
-
-                    // Length check
-                    if (value.length < 8) {
-                      return 'Password must be at least 8 characters';
-                    }
-
-                    // Uppercase check
-                    if (!RegExp(r'[A-Z]').hasMatch(value)) {
-                      return 'Password must contain at least one uppercase letter';
-                    }
-
-                    // Lowercase check
-                    if (!RegExp(r'[a-z]').hasMatch(value)) {
-                      return 'Password must contain at least one lowercase letter';
-                    }
-
-                    // Digit check
-                    if (!RegExp(r'\d').hasMatch(value)) {
-                      return 'Password must contain at least one digit';
-                    }
-
-                    // Special character check
-                    if (!RegExp(r'[!@#\$&*~%^(),.?":{}|<>]').hasMatch(value)) {
-                      return 'Password must contain at least one special character';
-                    }
-
-                    return null; // Valid
-                  },
-        ),
-      ],
-    );
-  }
-
-  Widget _buildSignUpButton(BuildContext context) {
-    return ElevatedButton(
-      onPressed: () {
-        if (_formKey.currentState!.validate()) {
-              _registerUser();
-            }
-      },
-      style: ElevatedButton.styleFrom(
-        padding: const EdgeInsets.symmetric(vertical: 16),
-        backgroundColor: const Color(0xFF003399),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(10),
-        ),
-      ),
-      child: const Text(
-        "Sign Up",
-        style: TextStyle(fontSize: 18, color: Colors.white),
-      ),
-    );
-  }
-
-  Widget _buildSignInButton(BuildContext context) {
-    return OutlinedButton(
-      onPressed: () {
-        context.go('/login');
-      },
-      style: OutlinedButton.styleFrom(
-        padding: const EdgeInsets.symmetric(vertical: 16),
-        side: const BorderSide(color: Color(0xFF003399)),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(10),
-        ),
-      ),
-      child: const Text(
-        "Sign In",
-        style: TextStyle(fontSize: 18, color: Color(0xFF003399)),
       ),
     );
   }
 
   Widget _buildFooter() {
-    return const Padding(
-      padding: EdgeInsets.symmetric(vertical: 24.0),
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 12),
       child: Text(
-        "Designed & developed by 360ground\nand Ministry of innovation and technology (MINT)",
+        context.strings.footerTextRegister,
         textAlign: TextAlign.center,
-        style: TextStyle(
-          fontSize: 12,
-          color: Colors.black54,
-        ),
+        style: const TextStyle(fontSize: 12, color: Colors.black54),
       ),
     );
   }

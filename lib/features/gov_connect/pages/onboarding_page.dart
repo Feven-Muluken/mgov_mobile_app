@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:mgov_apps/core/theme/brand_colors.dart';
+import 'package:mgov_apps/core/widgets/auth_widgets.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import 'package:go_router/go_router.dart';
 import 'package:mgov_apps/core/localization/language_provider.dart';
@@ -119,34 +121,11 @@ class _OnboardingPageState extends State<OnboardingPage> {
 
   Widget _buildHeader() {
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 24.0, vertical: 16.0),
+      padding: const EdgeInsets.symmetric(horizontal: 24.0, vertical: 8.0),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.end,
         children: [
-          GestureDetector(
-            onTap: () {
-              // Toggle between English and Amharic
-              context.languageProvider.toggleLanguage();
-            },
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12.0, vertical: 8.0),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(20),
-              ),
-              child: Row(
-                children: [
-                  const Icon(Icons.language, color: Colors.black54, size: 18),
-                  const SizedBox(width: 8),
-                  Text(
-                    context.currentLanguage.name,
-                    style: const TextStyle(color: Colors.black54),
-                  ),
-                  const Icon(Icons.arrow_drop_down, color: Colors.black54),
-                ],
-              ),
-            ),
-          ),
+          const LanguageButton(),
         ],
       ),
     );
@@ -163,87 +142,61 @@ class _OnboardingPageState extends State<OnboardingPage> {
   // }
 
   Widget _buildPageContent(Map<String, String> data) {
-    return Stack(
-      children: [
-        // Blue container with custom clipper for the curved bottom-left corner
-        Positioned(
-          top: 0,
-          left: 0,
-          right: 0,
-
-          height: MediaQuery.of(context).size.height * 0.6,
-
-            child: Container(
-              decoration: const BoxDecoration(
-              color: Color(0xFF003399), // Deep blue color
-              borderRadius: BorderRadius.only(
-                bottomLeft: Radius.circular(80),
-              ),
-            ),
-            ),
-          ),
-        
-        // Onboarding content
-        SafeArea(
-          child: SingleChildScrollView(
+    // The illustration is centred in the height that is left. The page only
+    // scrolls if the screen is too short.
+    return CustomScrollView(
+      slivers: [
+        SliverFillRemaining(
+          hasScrollBody: false,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               _buildHeader(),
-              // Expanded(
-              //   child: 
-                Column(
-                  children: [
-                    const SizedBox(height: 20),
-                    Image.asset(
-                      'assets/images/logo_transparent.png', 
-                      height: 80,
-                    ),
-                    const SizedBox(height: 20),
-                    Text(
-                      data["title"]!,
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(
-                        fontSize: 32,
-                        fontWeight: FontWeight.bold,
-                        color: Colors.white,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 40.0),
-                      child: Text(
-                        data["subtitle"]!,
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          fontSize: 16,
-                          color: Colors.white.withOpacity(0.8),
-                        ),
-                      ),
-                    ),
-                    //const Spacer(),
-                    const SizedBox(height: 48),
-                    Image.asset(
-                      data["image"]!,
-                      height: MediaQuery.of(context).size.height * 0.35,
-                      //fit: BoxFit.contain,
-                    ),
-
-                    const SizedBox(height: 20),
-                  ],
+              Image.asset(
+                'assets/images/logo.png',
+                height: 160,
+              ),
+              Text(
+                data["title"]!,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  fontSize: 32,
+                  fontWeight: FontWeight.bold,
+                  color: BrandColors.dark,
                 ),
-              //),
+              ),
+              const SizedBox(height: 8),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 40.0),
+                child: Text(
+                  data["subtitle"]!,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    fontSize: 16,
+                    color: Colors.black54,
+                  ),
+                ),
+              ),
+              Expanded(
+                // The top padding matches the footer's, so the space above and
+                // below the illustration is equal.
+                child: Padding(
+                  padding: const EdgeInsets.only(top: 16),
+                  child: Center(
+                    child: Image.asset(
+                      data["image"]!,
+                      height: 200,
+                      fit: BoxFit.contain,
+                    ),
+                  ),
+                ),
+              ),
             ],
-          ),
           ),
         ),
       ],
-      
     );
   }
-
-
-  
 
   Widget _buildFooter() {
     // double screenHeight = MediaQuery.of(context).size.height;
@@ -260,7 +213,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
               (index) => _buildDot(index),
             ),
           ),
-          const SizedBox(height: 24),
+          const SizedBox(height: 16),
           Row(
             children: [
               Expanded(
@@ -268,14 +221,14 @@ class _OnboardingPageState extends State<OnboardingPage> {
                   onPressed: _onSkip,
                   style: OutlinedButton.styleFrom(
                     padding: const EdgeInsets.symmetric(vertical: 16),
-                    side: const BorderSide(color: Color(0xFF003399)),
+                    side: const BorderSide(color: BrandColors.primary),
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(10),
                     ),
                   ),
                   child: Text(
                     context.strings.skip,
-                    style: const TextStyle(fontSize: 18, color: Color(0xFF003399)),
+                    style: const TextStyle(fontSize: 18, color: BrandColors.primary),
                   ),
                 ),
               ),
@@ -285,7 +238,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
                   onPressed: _onNextPage,
                   style: ElevatedButton.styleFrom(
                     padding: const EdgeInsets.symmetric(vertical: 16),
-                    backgroundColor: const Color(0xFF003399),
+                    backgroundColor: BrandColors.primary,
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(10),
                     ),
@@ -307,7 +260,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
               ),
             ],
           ),
-          const SizedBox(height: 24),
+          const SizedBox(height: 16),
           Text(
             context.strings.footerText,
             textAlign: TextAlign.center,
@@ -328,7 +281,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
       height: 8,
       width: _currentPage == index ? 24 : 8,
       decoration: BoxDecoration(
-        color: _currentPage == index ? const Color(0xFF003399) : Colors.grey[300],
+        color: _currentPage == index ? BrandColors.primary : Colors.grey[300],
         borderRadius: BorderRadius.circular(4),
       ),
     );

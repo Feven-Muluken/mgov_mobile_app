@@ -6,6 +6,8 @@ class DirectoryListing {
   final String slug;
   final String description;
   final String listingType;
+  /// Name the backend gives this listing type for this app ("Hospital", "Agency"...).
+  final String listingTypeLabel;
   final Category category;
   final String phonePrimary;
   final String emailPrimary;
@@ -30,6 +32,7 @@ class DirectoryListing {
     required this.slug,
     required this.description,
     required this.listingType,
+    this.listingTypeLabel = '',
     required this.category,
     required this.phonePrimary,
     required this.emailPrimary,
@@ -56,6 +59,7 @@ class DirectoryListing {
       slug: json['slug'],
       description: json['description'] ?? '',
       listingType: json['listing_type'],
+      listingTypeLabel: (json['listing_type_label'] ?? '').toString(),
       category: Category.fromJson(json['category']),
       phonePrimary: json['phone_primary'] ?? '',
       emailPrimary: json['email_primary'] ?? '',

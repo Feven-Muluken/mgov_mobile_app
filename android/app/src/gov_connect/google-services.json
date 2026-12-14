@@ -1,13 +1,32 @@
 {
   "project_info": {
-    "project_number": "388576582677",
-    "project_id": "mygovconnect-321e5",
-    "storage_bucket": "mygovconnect-321e5.firebasestorage.app"
+    "project_number": "378225114954",
+    "project_id": "superapp-f9231",
+    "storage_bucket": "superapp-f9231.firebasestorage.app"
   },
   "client": [
     {
       "client_info": {
-        "mobilesdk_app_id": "1:388576582677:android:2d5b0c8346735a4c2c021c",
+        "mobilesdk_app_id": "1:378225114954:android:b3d60aa8ccfff9af4e4bb3",
+        "android_client_info": {
+          "package_name": "Mgov_Apps.apk"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDmsNVHg5SLJrm2eUpp6ejfjIzocNQpui8"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:378225114954:android:f124a5bcc8abd0704e4bb3",
         "android_client_info": {
           "package_name": "com.mgov.govconnect"
         }
@@ -15,7 +34,7 @@
       "oauth_client": [],
       "api_key": [
         {
-          "current_key": "AIzaSyCxt8hG51fjXj3SbdwU5MJPWQmna7heTHw"
+          "current_key": "AIzaSyDmsNVHg5SLJrm2eUpp6ejfjIzocNQpui8"
         }
       ],
       "services": {

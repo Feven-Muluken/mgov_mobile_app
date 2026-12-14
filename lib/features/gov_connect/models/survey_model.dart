@@ -1,3 +1,10 @@
+// Tolerant readers: the backend may send null or a different type; never throw.
+List<String> _stringList(dynamic v) =>
+    v is List ? v.map((e) => e.toString()).toList() : <String>[];
+int _intOf(dynamic v, [int fallback = 0]) => v is int ? v : (int.tryParse('$v') ?? fallback);
+String _textOf(dynamic v, [String fallback = '']) => v == null ? fallback : v.toString();
+Map<String, dynamic> _mapOf(dynamic v) => v is Map ? Map<String, dynamic>.from(v) : <String, dynamic>{};
+
 /// Survey Model for Gov Connect App
 
 class Survey {
@@ -17,6 +24,7 @@ class Survey {
   final SurveyAuthor author;
   final int responseCount;
   final bool isActive;
+  final bool userHasResponded;
   final List<SurveyQuestion> questions;
   final String createdAt;
   final String updatedAt;
@@ -38,35 +46,45 @@ class Survey {
     required this.author,
     required this.responseCount,
     required this.isActive,
+    this.userHasResponded = false,
     required this.questions,
     required this.createdAt,
     required this.updatedAt,
   });
 
   factory Survey.fromJson(Map<String, dynamic> json) {
+    final questions = <SurveyQuestion>[];
+    if (json['questions'] is List) {
+      for (final q in json['questions']) {
+        try {
+          questions.add(SurveyQuestion.fromJson(_mapOf(q)));
+        } catch (_) {
+          // skip one malformed question instead of dropping the whole survey
+        }
+      }
+      questions.sort((a, b) => a.order.compareTo(b.order));
+    }
     return Survey(
-      id: json['id'],
-      title: json['title'],
-      description: json['description'] ?? '',
-      targetUserTypes: List<String>.from(json['target_user_types'] ?? []),
-      targetApps: List<String>.from(json['target_apps'] ?? []),
-      targetRegions: List<String>.from(json['target_regions'] ?? []),
-      startDate: json['start_date'],
-      endDate: json['end_date'],
-      status: json['status'],
-      isAnonymous: json['is_anonymous'] ?? false,
-      allowMultipleResponses: json['allow_multiple_responses'] ?? false,
-      showResultsAfterCompletion: json['show_results_after_completion'] ?? false,
-      publishResultsPublicly: json['publish_results_publicly'] ?? false,
-      author: SurveyAuthor.fromJson(json['author']),
-      responseCount: json['response_count'] ?? 0,
-      isActive: json['is_active'] ?? false,
-      questions: (json['questions'] as List?)
-              ?.map((q) => SurveyQuestion.fromJson(q))
-              .toList() ??
-          [],
-      createdAt: json['created_at'],
-      updatedAt: json['updated_at'],
+      id: _intOf(json['id']),
+      title: _textOf(json['title'], 'Untitled survey'),
+      description: _textOf(json['description']),
+      targetUserTypes: _stringList(json['target_user_types']),
+      targetApps: _stringList(json['target_apps']),
+      targetRegions: _stringList(json['target_regions']),
+      startDate: json['start_date']?.toString(),
+      endDate: json['end_date']?.toString(),
+      status: _textOf(json['status']),
+      isAnonymous: json['is_anonymous'] == true,
+      allowMultipleResponses: json['allow_multiple_responses'] == true,
+      showResultsAfterCompletion: json['show_results_after_completion'] == true,
+      publishResultsPublicly: json['publish_results_publicly'] == true,
+      author: SurveyAuthor.fromJson(_mapOf(json['author'])),
+      responseCount: _intOf(json['response_count']),
+      isActive: json['is_active'] == true,
+      userHasResponded: json['user_has_responded'] == true,
+      questions: questions,
+      createdAt: _textOf(json['created_at']),
+      updatedAt: _textOf(json['updated_at']),
     );
   }
 
@@ -112,11 +130,11 @@ class SurveyAuthor {
 
   factory SurveyAuthor.fromJson(Map<String, dynamic> json) {
     return SurveyAuthor(
-      id: json['id'],
-      username: json['username'],
-      firstName: json['first_name'] ?? '',
-      lastName: json['last_name'] ?? '',
-      displayName: json['display_name'] ?? '',
+      id: _intOf(json['id']),
+      username: _textOf(json['username']),
+      firstName: _textOf(json['first_name']),
+      lastName: _textOf(json['last_name']),
+      displayName: _textOf(json['display_name']),
     );
   }
 
@@ -138,6 +156,8 @@ class SurveyQuestion {
   final bool isRequired;
   final List<String> options;
   final int order;
+  final int ratingMin;
+  final int ratingMax;
 
   SurveyQuestion({
     required this.id,
@@ -146,16 +166,20 @@ class SurveyQuestion {
     required this.isRequired,
     required this.options,
     required this.order,
+    this.ratingMin = 1,
+    this.ratingMax = 5,
   });
 
   factory SurveyQuestion.fromJson(Map<String, dynamic> json) {
     return SurveyQuestion(
-      id: json['id'],
-      questionText: json['question_text'] ?? '',
-      questionType: json['question_type'] ?? 'text',
-      isRequired: json['is_required'] ?? false,
-      options: List<String>.from(json['options'] ?? []),
-      order: json['order'] ?? 0,
+      id: _intOf(json['id']),
+      questionText: _textOf(json['question_text']),
+      questionType: _textOf(json['question_type'], 'text'),
+      isRequired: json['is_required'] == true,
+      options: _stringList(json['options']),
+      order: _intOf(json['order']),
+      ratingMin: _intOf(json['rating_min'], 1),
+      ratingMax: _intOf(json['rating_max'], 5),
     );
   }
 

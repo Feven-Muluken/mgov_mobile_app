@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The GCS emblem, simplified. Android draws notification icons in one colour. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Outer ring -->
+    <path
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="1.6"
+        android:pathData="M12,1.2a10.8,10.8 0,1 1,0 21.6a10.8,10.8 0,1 1,0 -21.6z"/>
+    <!-- Signal arcs, top and bottom -->
+    <path
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="1.4"
+        android:strokeLineCap="round"
+        android:pathData="M7.6,5.9Q12,3.6 16.4,5.9M9.4,8.4Q12,7.1 14.6,8.4M7.6,18.1Q12,20.4 16.4,18.1M9.4,15.6Q12,16.9 14.6,15.6"/>
+    <!-- Network lines -->
+    <path
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="0.9"
+        android:pathData="M5,12L19,12M5,12L9.4,8.4L14.6,15.6L19,12L14.6,8.4L9.4,15.6Z"/>
+    <!-- Nodes -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M5,10.3a1.7,1.7 0,1 1,0 3.4a1.7,1.7 0,1 1,0 -3.4zM12,10.3a1.7,1.7 0,1 1,0 3.4a1.7,1.7 0,1 1,0 -3.4zM19,10.3a1.7,1.7 0,1 1,0 3.4a1.7,1.7 0,1 1,0 -3.4z"/>
+</vector>

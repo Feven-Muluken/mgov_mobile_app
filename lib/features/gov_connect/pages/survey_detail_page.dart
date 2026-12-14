@@ -1,14 +1,22 @@
 import 'package:flutter/material.dart';
+import 'package:mgov_apps/core/theme/brand_colors.dart';
+import 'package:share_plus/share_plus.dart';
 import 'package:mgov_apps/features/gov_connect/pages/surveys_polls_page.dart';
+import 'package:mgov_apps/features/gov_connect/core/api_errors.dart';
 import 'package:mgov_apps/features/gov_connect/core/api_service.dart';
-import 'package:mgov_apps/core/utils/local_storage_stub.dart';
+import 'package:mgov_apps/core/auth/user_session.dart';
+
+enum _QuestionKind { single, yesNo, rating, multi, text, longText, email, number, date }
 
 // --- The Survey Detail Page Widget ---
 
 class SurveyDetailPage extends StatefulWidget {
   final SurveyOrPoll survey;
 
-  const SurveyDetailPage({required this.survey, super.key});
+  /// Only for tests: lets a fake API stand in for the real server.
+  final ApiService? api;
+
+  const SurveyDetailPage({required this.survey, this.api, super.key});
 
   @override
   State<SurveyDetailPage> createState() => _SurveyDetailPageState();
@@ -19,17 +27,30 @@ class _SurveyDetailPageState extends State<SurveyDetailPage> {
   final Map<int, String> _selectedAnswers = {};
   // Map to store text answers: {questionIndex: textController}
   final Map<int, TextEditingController> _textControllers = {};
+  // Multi-select answers: {questionIndex: selected options}
+  final Map<int, Set<String>> _multiAnswers = {};
   
-  final ApiService _apiService = ApiService();
+  late final ApiService _apiService = widget.api ?? ApiService();
   bool _isSubmitting = false;
+  bool _isBookmarked = false;
+  bool _canBookmark = false;
+  bool _justSubmitted = false;
+  /// Set when the server tells us this survey/poll is closed.
+  Failure? _serverBlock;
+
+  bool get _isPoll => widget.survey.type == SurveyType.poll;
+  String get _kindName => _isPoll ? 'Poll' : 'Survey';
 
   @override
   void initState() {
     super.initState();
+    _loadBookmarkState();
     // Initialize text controllers for text questions
-    for (int i = 0; i < widget.survey.questions!.length; i++) {
-      if (widget.survey.questions![i].questionType == 'text') {
-        _textControllers[i] = TextEditingController();
+    final questions = widget.survey.questions ?? [];
+    for (int i = 0; i < questions.length; i++) {
+      if (_isTextKind(_kindOf(questions[i]))) {
+        // Rebuild on typing so the Submit button enables as soon as the answer is valid.
+        _textControllers[i] = TextEditingController()..addListener(() => setState(() {}));
       }
     }
   }
@@ -39,6 +60,119 @@ class _SurveyDetailPageState extends State<SurveyDetailPage> {
     // Dispose all text controllers
     _textControllers.forEach((key, controller) => controller.dispose());
     super.dispose();
+  }
+
+  // --- Can this be answered? ------------------------------------------------
+
+  /// Why the user cannot submit right now, or null when they can.
+  String? get _blockedReason {
+    if (_justSubmitted) return 'Thank you! Your ${_kindName.toLowerCase()} was submitted.';
+    if (_serverBlock != null) return _serverBlock!.message;
+    final item = widget.survey;
+    final status = (item.status ?? '').toLowerCase();
+    if (item.daysRemaining == 'Expired' || (status.isNotEmpty && status != 'active')) {
+      return 'This ${_kindName.toLowerCase()} is closed.';
+    }
+    final questions = item.questions ?? [];
+    if (questions.isEmpty) {
+      return _isPoll ? 'This poll has no options yet.' : 'This survey has no questions yet.';
+    }
+    return null;
+  }
+
+  String get _blockedButtonLabel => _justSubmitted ? 'Submitted' : 'Not available';
+
+  /// How many questions have a valid answer. Every question must be answered to submit.
+  int get _answeredCount {
+    final questions = widget.survey.questions ?? [];
+    var count = 0;
+    for (int i = 0; i < questions.length; i++) {
+      if (_isValid(i, questions[i])) count++;
+    }
+    return count;
+  }
+
+  bool get _isComplete {
+    final total = (widget.survey.questions ?? []).length;
+    return total > 0 && _answeredCount == total;
+  }
+
+  bool get _canSubmit => _blockedReason == null && _isComplete && !_isSubmitting;
+
+  // --- Bookmark -------------------------------------------------------------
+  Future<void> _loadBookmarkState() async {
+    final key = widget.survey.bookmarkKey;
+    final loggedIn = await UserSession.isLoggedIn();
+    final saved = await UserBookmarks.read(UserBookmarks.surveys);
+    if (!mounted) return;
+    setState(() {
+      _canBookmark = loggedIn && key != null; // false for guests
+      _isBookmarked = saved.contains(key);
+    });
+  }
+
+  Future<void> _toggleBookmark() async {
+    final key = widget.survey.bookmarkKey;
+    if (key == null) return;
+    try {
+      final nowSaved = await UserBookmarks.toggle(UserBookmarks.surveys, key);
+      if (!mounted) return;
+      setState(() {
+        _canBookmark = nowSaved != null;
+        _isBookmarked = nowSaved ?? false;
+      });
+      if (nowSaved == null) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(nowSaved ? '$_kindName bookmarked' : 'Bookmark removed'),
+          duration: const Duration(seconds: 2),
+          backgroundColor: nowSaved ? Colors.green : Colors.grey,
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Failed to update bookmark: $e'), backgroundColor: Colors.red),
+      );
+    }
+  }
+
+  // --- Share ----------------------------------------------------------------
+  Future<void> _share() async {
+    final item = widget.survey;
+    final text = StringBuffer()
+      ..writeln(_isPoll ? 'POLL' : 'SURVEY')
+      ..writeln()
+      ..writeln(item.title);
+    if ((item.description ?? '').trim().isNotEmpty) {
+      text
+        ..writeln()
+        ..writeln(item.description!.trim());
+    }
+    if (_isPoll) {
+      final options = item.questions?.isNotEmpty == true ? item.questions!.first.options : <String>[];
+      if (options.isNotEmpty) {
+        text
+          ..writeln()
+          ..writeln('Options:');
+        for (final option in options) {
+          text.writeln('• $option');
+        }
+      }
+    }
+    text
+      ..writeln()
+      ..writeln('${item.daysRemaining} · ${item.participantsOrVotes}')
+      ..writeln()
+      ..writeln('Shared via MyGov Connect App');
+    try {
+      await Share.share(text.toString(), subject: '$_kindName: ${item.title}');
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Failed to share: $e'), backgroundColor: Colors.red),
+      );
+    }
   }
 
   // Helper to determine the color scheme based on the survey type (e.g., green for surveys)
@@ -67,6 +201,9 @@ class _SurveyDetailPageState extends State<SurveyDetailPage> {
               children: [
                 // Survey Header Section
                 _buildHeaderSection(context),
+
+                // Already answered / closed / submitted
+                _buildStatusBanner(),
 
                 // Confidentiality Alert
                 _buildConfidentialityAlert(),
@@ -97,8 +234,8 @@ class _SurveyDetailPageState extends State<SurveyDetailPage> {
                       const SizedBox(height: 20),
 
                       // Questions Section
-                      const Text(
-                        'Questions',
+                      Text(
+                        _isPoll ? 'Cast your vote' : 'Questions',
                         style: TextStyle(
                           fontSize: 18,
                           fontWeight: FontWeight.bold,
@@ -136,20 +273,29 @@ class _SurveyDetailPageState extends State<SurveyDetailPage> {
         icon: const Icon(Icons.arrow_back, color: Colors.black),
         onPressed: () => Navigator.of(context).pop(),
       ),
-      title: const Text('Survey', style: TextStyle(color: Colors.black)),
+      title: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(_isPoll ? Icons.bar_chart_rounded : Icons.assignment_outlined, color: _surveyColor, size: 22),
+          const SizedBox(width: 8),
+          Text(_kindName, style: TextStyle(color: _surveyColor, fontWeight: FontWeight.bold)),
+        ],
+      ),
       centerTitle: false,
       actions: [
+        if (_canBookmark)
+          IconButton(
+            tooltip: _isBookmarked ? 'Remove bookmark' : 'Save $_kindName',
+            icon: Icon(
+              _isBookmarked ? Icons.bookmark : Icons.bookmark_border,
+              color: _isBookmarked ? BrandColors.primary : Colors.grey, // same as the News page
+            ),
+            onPressed: _toggleBookmark,
+          ),
         IconButton(
-          icon: const Icon(Icons.bookmark_border, color: Colors.grey),
-          onPressed: () {
-            // Handle bookmark action
-          },
-        ),
-        IconButton(
+          tooltip: 'Share',
           icon: const Icon(Icons.share, color: Colors.grey),
-          onPressed: () {
-            // Handle share action
-          },
+          onPressed: _share,
         ),
       ],
     );
@@ -164,19 +310,28 @@ class _SurveyDetailPageState extends State<SurveyDetailPage> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           // Survey Tag
-          Row(
-            children: [
-              Icon(Icons.assignment_outlined, color: _surveyColor, size: 20),
-              const SizedBox(width: 8),
-              Text(
-                widget.survey.type.name.capitalize(),
-                style: TextStyle(
-                  color: _surveyColor,
-                  fontWeight: FontWeight.bold,
-                  fontSize: 14,
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+            decoration: BoxDecoration(
+              color: _surveyColor,
+              borderRadius: BorderRadius.circular(6),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(_isPoll ? Icons.bar_chart_rounded : Icons.assignment_outlined, color: Colors.white, size: 16),
+                const SizedBox(width: 6),
+                Text(
+                  _kindName.toUpperCase(),
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontWeight: FontWeight.bold,
+                    fontSize: 12,
+                    letterSpacing: 0.8,
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
           const SizedBox(height: 10),
           // Title
@@ -242,24 +397,49 @@ class _SurveyDetailPageState extends State<SurveyDetailPage> {
     );
   }
 
+  // --- Status banner (already answered, closed, submitted) ---
+  Widget _buildStatusBanner() {
+    final reason = _blockedReason;
+    if (reason == null) return const SizedBox.shrink();
+    final done = _justSubmitted;
+    final color = done ? Colors.green : Colors.orange;
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: color.shade50,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: color.shade200),
+      ),
+      child: Row(
+        children: [
+          Icon(done ? Icons.check_circle_outline : Icons.info_outline, color: color.shade700),
+          const SizedBox(width: 10),
+          Expanded(child: Text(reason, style: TextStyle(color: color.shade900, fontSize: 14))),
+        ],
+      ),
+    );
+  }
+
   // --- Confidentiality Alert Widget ---
   Widget _buildConfidentialityAlert() {
     return Container(
       margin: const EdgeInsets.all(16.0),
       padding: const EdgeInsets.all(12.0),
       decoration: BoxDecoration(
-        color: Colors.blue.shade50,
+        color: BrandColors.light,
         borderRadius: BorderRadius.circular(8.0),
-        border: Border.all(color: Colors.blue.shade200),
+        border: Border.all(color: BrandColors.border),
       ),
       child: Row(
         children: [
-          Icon(Icons.info_outline, color: Colors.blue.shade700),
+          Icon(Icons.info_outline, color: BrandColors.primary),
           const SizedBox(width: 10),
           Expanded(
             child: Text(
-              'Your responses are confidential and anonymous.',
-              style: TextStyle(color: Colors.blue.shade700, fontSize: 14),
+              _isPoll ? 'Your vote is confidential and anonymous.' : 'Your responses are confidential and anonymous.',
+              style: TextStyle(color: BrandColors.primary, fontSize: 14),
             ),
           ),
         ],
@@ -267,31 +447,80 @@ class _SurveyDetailPageState extends State<SurveyDetailPage> {
     );
   }
 
+  // --- Question types -------------------------------------------------------
+  //
+  // The backend sends: multiple_choice_single, multiple_choice_multi, text_short,
+  // text_long, rating, yes_no, email, number, date. Older or unknown names are
+  // handled too: anything with options becomes a single choice, anything else text.
+
+  bool _isTextKind(_QuestionKind k) =>
+      k == _QuestionKind.text ||
+      k == _QuestionKind.longText ||
+      k == _QuestionKind.email ||
+      k == _QuestionKind.number;
+
+  _QuestionKind _kindOf(SurveyQuestion q) {
+    final t = q.questionType.toLowerCase();
+    if (t == 'multiple_choice_multi' || t.contains('checkbox') || t.contains('multi_select')) {
+      return _QuestionKind.multi;
+    }
+    if (t == 'yes_no' || t == 'boolean') return _QuestionKind.yesNo;
+    if (t == 'rating') return _QuestionKind.rating;
+    if (t == 'text_long' || t == 'textarea') return _QuestionKind.longText;
+    if (t == 'email') return _QuestionKind.email;
+    if (t == 'number') return _QuestionKind.number;
+    if (t == 'date') return _QuestionKind.date;
+    if (t == 'multiple_choice_single' || t == 'radio' || t == 'radio_scale' || t == 'dropdown') {
+      return _QuestionKind.single;
+    }
+    if (t == 'text_short' || t == 'text') return _QuestionKind.text;
+    return q.options.isNotEmpty ? _QuestionKind.single : _QuestionKind.text;
+  }
+
+  List<String> _optionsFor(SurveyQuestion q, _QuestionKind kind) {
+    if (kind == _QuestionKind.yesNo && q.options.isEmpty) return const ['Yes', 'No'];
+    if (kind == _QuestionKind.rating) {
+      final min = q.ratingMin;
+      final max = q.ratingMax < q.ratingMin ? q.ratingMin : q.ratingMax;
+      return [for (int v = min; v <= max; v++) '$v'];
+    }
+    return q.options;
+  }
+
   // --- Dynamic Question Widgets Builder ---
   List<Widget> _buildQuestionWidgets() {
+    final questions = widget.survey.questions ?? [];
+    if (questions.isEmpty) {
+      return [
+        const Padding(
+          padding: EdgeInsets.symmetric(vertical: 16),
+          child: Text('This survey has no questions yet.', style: TextStyle(color: Colors.grey)),
+        ),
+      ];
+    }
     List<Widget> questionWidgets = [];
-    for (int i = 0; i < widget.survey.questions!.length; i++) {
-      final question = widget.survey.questions![i];
+    for (int i = 0; i < questions.length; i++) {
+      final question = questions[i];
+      final kind = _kindOf(question);
       questionWidgets.add(
         Padding(
           padding: const EdgeInsets.only(bottom: 20.0),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                '${i + 1} - ${question.questionText}',
-                style: const TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w600,
-                  color: Colors.black87,
+              // A poll's question is already the page title, so only a survey repeats it per question.
+              if (!_isPoll) ...[
+                Text(
+                  '${i + 1} - ${question.questionText}',
+                  style: const TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w600,
+                    color: Colors.black87,
+                  ),
                 ),
-              ),
-              const SizedBox(height: 10),
-              // Render different input types based on questionType
-              if (question.questionType == 'radio' || question.questionType == 'radio_scale')
-                _buildRadioOptions(i, question),
-              if (question.questionType == 'text')
-                _buildTextInput(i),
+                const SizedBox(height: 10),
+              ],
+              _buildInput(i, question, kind),
             ],
           ),
         ),
@@ -300,10 +529,32 @@ class _SurveyDetailPageState extends State<SurveyDetailPage> {
     return questionWidgets;
   }
 
-  // --- Radio Options Builder ---
-  Widget _buildRadioOptions(int questionIndex, SurveyQuestion question) {
+  Widget _buildInput(int index, SurveyQuestion question, _QuestionKind kind) {
+    switch (kind) {
+      case _QuestionKind.single:
+      case _QuestionKind.yesNo:
+        return _buildRadioOptions(index, _optionsFor(question, kind));
+      case _QuestionKind.rating:
+        return _buildRating(index, _optionsFor(question, kind));
+      case _QuestionKind.multi:
+        return _buildCheckboxes(index, question.options);
+      case _QuestionKind.date:
+        return _buildDatePicker(index);
+      case _QuestionKind.text:
+      case _QuestionKind.longText:
+      case _QuestionKind.email:
+      case _QuestionKind.number:
+        return _buildTextInput(index, kind);
+    }
+  }
+
+  // --- Single choice / Yes-No ---
+  Widget _buildRadioOptions(int questionIndex, List<String> options) {
+    if (options.isEmpty) {
+      return const Text('No options available for this question.', style: TextStyle(color: Colors.grey));
+    }
     return Column(
-      children: question.options.map((option) {
+      children: options.map((option) {
         return RadioListTile<String>(
           title: Text(option),
           value: option,
@@ -320,13 +571,91 @@ class _SurveyDetailPageState extends State<SurveyDetailPage> {
     );
   }
 
-  // --- Text Input Builder ---
-  Widget _buildTextInput(int questionIndex) {
+  // --- Rating scale ---
+  Widget _buildRating(int questionIndex, List<String> values) {
+    return Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      children: values.map((v) {
+        final selected = _selectedAnswers[questionIndex] == v;
+        return ChoiceChip(
+          label: Text(v),
+          selected: selected,
+          selectedColor: BrandColors.primary,
+          labelStyle: TextStyle(color: selected ? Colors.white : Colors.black),
+          onSelected: (_) => setState(() => _selectedAnswers[questionIndex] = v),
+        );
+      }).toList(),
+    );
+  }
+
+  // --- Multiple select ---
+  Widget _buildCheckboxes(int questionIndex, List<String> options) {
+    if (options.isEmpty) {
+      return const Text('No options available for this question.', style: TextStyle(color: Colors.grey));
+    }
+    final selected = _multiAnswers.putIfAbsent(questionIndex, () => <String>{});
+    return Column(
+      children: options.map((option) {
+        return CheckboxListTile(
+          title: Text(option),
+          value: selected.contains(option),
+          onChanged: (checked) {
+            setState(() {
+              if (checked == true) {
+                selected.add(option);
+              } else {
+                selected.remove(option);
+              }
+            });
+          },
+          dense: true,
+          controlAffinity: ListTileControlAffinity.leading,
+          contentPadding: EdgeInsets.zero,
+        );
+      }).toList(),
+    );
+  }
+
+  // --- Date ---
+  Widget _buildDatePicker(int questionIndex) {
+    final value = _selectedAnswers[questionIndex];
+    return OutlinedButton.icon(
+      icon: const Icon(Icons.calendar_today_outlined, size: 18),
+      label: Text(value ?? 'Choose a date'),
+      onPressed: () async {
+        final now = DateTime.now();
+        final picked = await showDatePicker(
+          context: context,
+          initialDate: now,
+          firstDate: DateTime(1900),
+          lastDate: DateTime(now.year + 20),
+        );
+        if (picked != null) {
+          final m = picked.month.toString().padLeft(2, '0');
+          final d = picked.day.toString().padLeft(2, '0');
+          setState(() => _selectedAnswers[questionIndex] = '${picked.year}-$m-$d');
+        }
+      },
+    );
+  }
+
+  // --- Text / email / number ---
+  Widget _buildTextInput(int questionIndex, _QuestionKind kind) {
     return TextField(
       controller: _textControllers[questionIndex],
-      maxLines: 3,
+      maxLines: kind == _QuestionKind.longText ? 4 : 1,
+      keyboardType: kind == _QuestionKind.email
+          ? TextInputType.emailAddress
+          : kind == _QuestionKind.number
+              ? const TextInputType.numberWithOptions(decimal: true, signed: true)
+              : (kind == _QuestionKind.longText ? TextInputType.multiline : TextInputType.text),
       decoration: InputDecoration(
-        hintText: 'Type your answer here...',
+        hintText: kind == _QuestionKind.email
+            ? 'name@example.com'
+            : kind == _QuestionKind.number
+                ? 'Enter a number'
+                : 'Type your answer here...',
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(8),
           borderSide: BorderSide(color: Colors.grey.shade300),
@@ -337,7 +666,7 @@ class _SurveyDetailPageState extends State<SurveyDetailPage> {
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(8),
-          borderSide: BorderSide(color: Colors.blue.shade700, width: 2),
+          borderSide: BorderSide(color: BrandColors.primary, width: 2),
         ),
         fillColor: Colors.grey.shade100,
         filled: true,
@@ -345,101 +674,104 @@ class _SurveyDetailPageState extends State<SurveyDetailPage> {
     );
   }
 
-  // --- Submit Survey or Poll ---
-  Future<void> _handleSubmission() async {
-    if (_isSubmitting) return;
+  /// The current answer to question [i], or null if it is not answered.
+  dynamic _answerFor(int i, SurveyQuestion q) {
+    switch (_kindOf(q)) {
+      case _QuestionKind.single:
+      case _QuestionKind.yesNo:
+      case _QuestionKind.date:
+        return _selectedAnswers[i];
+      case _QuestionKind.rating:
+        final v = _selectedAnswers[i];
+        return v == null ? null : int.tryParse(v) ?? v;
+      case _QuestionKind.multi:
+        final set = _multiAnswers[i];
+        return (set == null || set.isEmpty) ? null : set.toList();
+      case _QuestionKind.number:
+        final t = _textControllers[i]?.text.trim() ?? '';
+        if (t.isEmpty) return null;
+        return num.tryParse(t) ?? t;
+      case _QuestionKind.email:
+      case _QuestionKind.text:
+      case _QuestionKind.longText:
+        final t = _textControllers[i]?.text.trim() ?? '';
+        return t.isEmpty ? null : t;
+    }
+  }
 
-    setState(() {
-      _isSubmitting = true;
-    });
+  bool _isValid(int i, SurveyQuestion q) {
+    final answer = _answerFor(i, q);
+    if (answer == null) return false; // complete means every question is answered
+    if (_kindOf(q) == _QuestionKind.email) {
+      return RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(answer.toString());
+    }
+    if (_kindOf(q) == _QuestionKind.number) return answer is num;
+    return true;
+  }
+
+  // --- Submit Survey or Poll ---
+  void _showError(String message, {bool retry = false}) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).hideCurrentSnackBar();
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(message),
+        backgroundColor: Colors.red,
+        duration: const Duration(seconds: 5),
+        action: retry ? SnackBarAction(label: 'Retry', textColor: Colors.white, onPressed: _handleSubmission) : null,
+      ),
+    );
+  }
+
+  Future<void> _handleSubmission() async {
+    if (_isSubmitting || !_canSubmit) return;
+
+    setState(() => _isSubmitting = true);
+    final what = _kindName.toLowerCase();
 
     try {
-      // Get token from storage
-      final token = await getFromLocalStorage('access_token');
-
+      final token = await UserSession.accessToken();
       if (token == null) {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Please login to continue')),
-          );
-        }
-        setState(() {
-          _isSubmitting = false;
-        });
+        if (!mounted) return;
+        setState(() => _isSubmitting = false);
+        _showError('Please log in to take part in this $what.');
         return;
       }
 
-      ApiResponse response;
+      final ApiResponse response =
+          _isPoll ? await _submitPollVote(token) : await _submitSurveyResponse(token);
+      if (!mounted) return;
 
-      if (widget.survey.type == SurveyType.poll) {
-        // Submit Poll Vote
-        response = await _submitPollVote(token);
-      } else {
-        // Submit Survey Response
-        response = await _submitSurveyResponse(token);
-      }
-
-      if (mounted) {
+      if (response.success) {
+        final data = response.data;
+        final message = (data is Map ? data['message'] : null)?.toString() ??
+            (_isPoll ? 'Vote submitted successfully!' : 'Survey submitted successfully!');
         setState(() {
           _isSubmitting = false;
-        });
-
-        if (response.success) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(response.data['message'] ?? 'Submitted successfully!'),
-              backgroundColor: Colors.green,
-            ),
-          );
-          // Navigate back after success
-          await Future.delayed(const Duration(seconds: 1));
-          if (mounted) Navigator.pop(context, true); // Pass true to indicate refresh needed
-        } else {
-          // Handle specific errors
-          String errorMessage = response.message;
-          
-          // Debug logging for errors
-          print('=== API ERROR DEBUG ===');
-          print('Status Code: ${response.statusCode}');
-          print('Message: ${response.message}');
-          print('Data: ${response.data}');
-          print('=======================');
-          
-          // Special handling for poll voting with 500 status code
-          if (widget.survey.type == SurveyType.poll && response.statusCode == 500) {
-            errorMessage = 'Voting already submitted';
-          } else {
-            if (response.data != null && response.data['errors'] != null) {
-              final errors = response.data['errors'];
-              if (errors is Map) {
-                errorMessage = errors.values.first is List
-                    ? errors.values.first[0]
-                    : errors.values.first.toString();
-              }
-            }
-          }
-
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(errorMessage),
-              backgroundColor: Colors.red,
-              duration: const Duration(seconds: 4),
-            ),
-          );
-        }
-      }
-    } catch (e) {
-      if (mounted) {
-        setState(() {
-          _isSubmitting = false;
+          _justSubmitted = true;
         });
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Error: $e'),
-            backgroundColor: Colors.red,
-          ),
+          SnackBar(content: Text(message), backgroundColor: Colors.green),
         );
+        await Future.delayed(const Duration(seconds: 1));
+        if (mounted) Navigator.pop(context, true); // true = the list should refresh
+        return;
       }
+
+      final failure = describeFailure(response, what: what);
+      setState(() {
+        _isSubmitting = false;
+        // Only a closed survey locks the page. "Already submitted" just shows the message,
+        // and the page stays usable as before.
+        if (failure.kind == FailureKind.closed) {
+          _serverBlock = failure;
+        }
+      });
+      _showError(failure.message, retry: failure.canRetry);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _isSubmitting = false);
+      _showError(e.toString().replaceFirst('Exception: ', ''));
     }
   }
 
@@ -452,15 +784,6 @@ class _SurveyDetailPageState extends State<SurveyDetailPage> {
 
     // Find the index of the selected option
     final optionIndex = widget.survey.questions![0].options.indexOf(selectedAnswer);
-    
-    // Debug logging
-    print('=== POLL VOTE DEBUG ===');
-    print('Poll ID: ${widget.survey.id}');
-    print('Selected Answer: $selectedAnswer');
-    print('Option Index: $optionIndex');
-    print('Available Options: ${widget.survey.questions![0].options}');
-    print('Token: ${token.substring(0, 20)}...');
-    print('=======================');
     
     if (optionIndex == -1) {
       throw Exception('Invalid option selected');
@@ -475,31 +798,15 @@ class _SurveyDetailPageState extends State<SurveyDetailPage> {
   }
 
   Future<ApiResponse> _submitSurveyResponse(String token) async {
-    // Build responses map with question IDs
-    Map<String, String> responses = {};
+    // Answers are saved under the backend's question id.
+    final Map<String, dynamic> responses = {};
+    final questions = widget.survey.questions ?? [];
 
-    for (int i = 0; i < widget.survey.questions!.length; i++) {
-      final question = widget.survey.questions![i];
-      String answer;
-
-      if (question.questionType == 'radio' || question.questionType == 'radio_scale') {
-        answer = _selectedAnswers[i] ?? '';
-      } else if (question.questionType == 'text') {
-        answer = _textControllers[i]?.text.trim() ?? '';
-      } else {
-        answer = '';
-      }
-
-      // Use index + 1 as question ID (or use actual question ID if available)
-      responses['${i + 1}'] = answer;
+    for (int i = 0; i < questions.length; i++) {
+      final answer = _answerFor(i, questions[i]);
+      if (answer == null) continue; // optional question left blank
+      responses['${questions[i].id ?? i + 1}'] = answer;
     }
-
-    // Debug logging
-    print('=== SURVEY SUBMIT DEBUG ===');
-    print('Survey ID: ${widget.survey.id}');
-    print('Responses: $responses');
-    print('Token: ${token.substring(0, 20)}...');
-    print('===========================');
 
     return await _apiService.submitSurveyResponse(
       surveyId: widget.survey.id!,
@@ -512,59 +819,63 @@ class _SurveyDetailPageState extends State<SurveyDetailPage> {
 
   // --- Submit Button ---
   Widget _buildSubmitButton() {
-    // Determine if all questions are answered
-    bool allAnswered = true;
-    for (int i = 0; i < widget.survey.questions!.length; i++) {
-      final question = widget.survey.questions![i];
-      if (question.questionType == 'radio' || question.questionType == 'radio_scale') {
-        if (!_selectedAnswers.containsKey(i)) {
-          allAnswered = false;
-          break;
-        }
-      } else if (question.questionType == 'text') {
-        if (_textControllers[i] == null || _textControllers[i]!.text.trim().isEmpty) {
-          allAnswered = false;
-          break;
-        }
-      }
+    final total = (widget.survey.questions ?? []).length;
+    final blocked = _blockedReason != null;
+
+    // A short line that says why the button is off, or how far along the user is.
+    String? hint;
+    if (!blocked && !_isComplete) {
+      hint = _isPoll
+          ? 'Select an option to vote.'
+          : 'Answer all questions to submit ($_answeredCount of $total answered).';
     }
 
     return Container(
       padding: const EdgeInsets.all(16.0),
-      decoration: BoxDecoration(
+      decoration: const BoxDecoration(
         color: Colors.white,
+        boxShadow: [BoxShadow(color: Color(0x14000000), blurRadius: 6, offset: Offset(0, -2))],
       ),
-      child: ElevatedButton(
-        onPressed: (allAnswered && !_isSubmitting) ? _handleSubmission : null,
-        style: ElevatedButton.styleFrom(
-          backgroundColor: const Color(0xFF003399),
-          foregroundColor: Colors.white,
-          padding: const EdgeInsets.symmetric(vertical: 16),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(8),
-          ),
-          minimumSize: const Size(double.infinity, 50),
-        ),
-        child: _isSubmitting
-            ? const SizedBox(
-                height: 20,
-                width: 20,
-                child: CircularProgressIndicator(
-                  color: Colors.white,
-                  strokeWidth: 2,
-                ),
-              )
-            : Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: const [
-                  Text(
-                    "Submit",
-                    style: TextStyle(fontSize: 16, color: Colors.white),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (hint != null)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Text(hint, style: TextStyle(fontSize: 13, color: Colors.grey.shade700)),
+            ),
+          ElevatedButton(
+            onPressed: _canSubmit ? _handleSubmission : null,
+            style: ElevatedButton.styleFrom(
+              backgroundColor: BrandColors.primary,
+              foregroundColor: Colors.white,
+              disabledBackgroundColor: Colors.grey.shade300,
+              disabledForegroundColor: Colors.grey.shade600,
+              padding: const EdgeInsets.symmetric(vertical: 16),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+              minimumSize: const Size(double.infinity, 50),
+            ),
+            child: _isSubmitting
+                ? const SizedBox(
+                    height: 20,
+                    width: 20,
+                    child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
+                  )
+                : Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Text(
+                        blocked ? _blockedButtonLabel : (_isPoll ? 'Submit Vote' : 'Submit Survey'),
+                        style: const TextStyle(fontSize: 16),
+                      ),
+                      if (!blocked) ...[
+                        const SizedBox(width: 2),
+                        const Icon(Icons.arrow_forward, size: 18),
+                      ],
+                    ],
                   ),
-                  SizedBox(width: 2),
-                  Icon(Icons.arrow_forward, size: 18, color: Colors.white),
-                ],
-              ),
+          ),
+        ],
       ),
     );
   }

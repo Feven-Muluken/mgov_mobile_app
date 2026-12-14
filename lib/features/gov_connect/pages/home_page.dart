@@ -1,31 +1,42 @@
 import 'package:flutter/material.dart';
+import 'package:mgov_apps/core/theme/brand_colors.dart';
 import 'package:go_router/go_router.dart';
 import 'package:mgov_apps/core/utils/local_storage_stub.dart';
+import 'package:mgov_apps/core/auth/user_session.dart';
 import 'package:mgov_apps/features/gov_connect/pages/alert_detail_page.dart';
 import 'package:mgov_apps/features/gov_connect/pages/alert_page.dart' as alert_page;
 import 'package:mgov_apps/features/gov_connect/pages/emergency_contacts_page.dart';
 import 'package:mgov_apps/features/gov_connect/pages/filter_search_modal.dart';
 import 'package:mgov_apps/features/gov_connect/pages/news_detail_page.dart';
 import 'package:mgov_apps/features/gov_connect/pages/notifications_page.dart';
+import 'package:mgov_apps/features/gov_connect/pages/posted_time.dart';
 import 'package:mgov_apps/features/gov_connect/pages/news_page.dart' as news_page;
 import 'package:mgov_apps/features/gov_connect/pages/profile_page.dart';
 import 'package:mgov_apps/features/gov_connect/pages/surveys_polls_page.dart';
 import 'package:mgov_apps/core/localization/language_provider.dart';
+import 'package:mgov_apps/core/widgets/safe_network_image.dart';
 import 'package:mgov_apps/features/gov_connect/core/api_service.dart';
+import 'package:mgov_apps/features/gov_connect/models/content_parser.dart';
 
-// --- Data Models for the UI (Mock Data) ---
+// --- Data Models for the Home screen (filled from the backend) ---
 
 class Alert {
   final String title;
   final String type;
   final String snippet;
   final Color color;
+  /// The complete alert (location, details, evacuation centers...) shown on the detail page.
+  final alert_page.Alert? full;
+  /// When the backend published it. Null if it sent no date.
+  final DateTime? publishedAt;
 
   Alert({
     required this.title,
     required this.type,
     required this.snippet,
     required this.color,
+    this.full,
+    this.publishedAt,
   });
 }
 
@@ -35,6 +46,8 @@ class NewsArticle {
   final String snippet;
   final String timeAgo;
   final List<dynamic> imageUrl;
+  /// The complete article (body, date, headline...) shown on the detail page.
+  final news_page.NewsArticle? full;
 
   NewsArticle({
     required this.title,
@@ -42,6 +55,7 @@ class NewsArticle {
     required this.snippet,
     required this.timeAgo,
     required this.imageUrl,
+    this.full,
   });
 }
 
@@ -103,7 +117,7 @@ State<HomePage> createState() => _HomePageState();
 class _HomePageState extends State<HomePage>{
 
   int _selectedIndex = 0;
-  bool _isGuest = false;
+  bool _isGuest = true; // until a signed-in user is confirmed
 
   // The screens that will be displayed in the body of the Scaffold
   List<Widget> get _widgetOptions {
@@ -132,9 +146,10 @@ class _HomePageState extends State<HomePage>{
   }
 
   Future<void> _checkGuestStatus() async {
-    final isGuestValue = await getFromLocalStorage('is_guest');
+    final loggedIn = await UserSession.isLoggedIn();
+    if (!mounted) return;
     setState(() {
-      _isGuest = isGuestValue == 'true';
+      _isGuest = !loggedIn;
     });
   }
 
@@ -163,7 +178,7 @@ class _HomePageState extends State<HomePage>{
               BottomNavigationBarItem(icon: const Icon(Icons.poll), label: context.strings.surveys),
             ],
         currentIndex: _selectedIndex,
-        selectedItemColor: const Color(0xFF1E88E5), // Primary blue color
+        selectedItemColor: BrandColors.primary, // Primary blue color
         unselectedItemColor: Colors.grey,
         onTap: _onItemTapped,
         type: BottomNavigationBarType.fixed, // Ensures all labels are always visible
@@ -199,6 +214,10 @@ class _HomeDashboardPageState extends State<HomeDashboardPage> {
   bool _hasNewsError = false;
   String _newsErrorMessage = '';
   List<NewsArticle> _newsList = [];
+  // The home screen starts with the latest few; "Browse More" reveals more.
+  static const int _initialNews = 4;
+  static const int _moreNews = 2;
+  int _visibleNews = _initialNews;
 
   @override
   void initState() {
@@ -218,14 +237,11 @@ class _HomeDashboardPageState extends State<HomeDashboardPage> {
       
       if (response.success && response.data != null) {
         // Parse the alerts from API response
-        final List<dynamic> alertsData = response.data is List 
-            ? response.data 
-            : (response.data['results'] ?? response.data['data'] ?? []);
+        final List<dynamic> alertsData = visibleContent(response.data);
         
         setState(() {
           _alerts = alertsData.map((json) => _parseAlert(json)).toList();
           _isLoadingAlerts = false;
-          print(_alerts[0].title);
         });
       } else {
         setState(() {
@@ -258,14 +274,12 @@ class _HomeDashboardPageState extends State<HomeDashboardPage> {
       
       if (response.success && response.data != null) {
         // Parse the news from API response
-        final List<dynamic> newsData = response.data is List 
-            ? response.data 
-            : (response.data['results'] ?? response.data['data'] ?? []);
+        final List<dynamic> newsData = visibleContent(response.data);
         
         setState(() {
-          _newsList = newsData.map((json) => _parseNews(json)).toList();
+          _newsList = _latestFirst(newsData);
+          _visibleNews = _initialNews;
           _isLoadingNews = false;
-          print(_newsList[0].imageUrl);
         });
       } else {
         setState(() {
@@ -287,41 +301,34 @@ class _HomeDashboardPageState extends State<HomeDashboardPage> {
     }
   }
 
+  /// Newest publish date first; items without a date go last.
+  List<NewsArticle> _latestFirst(List<dynamic> data) {
+    DateTime published(dynamic json) => ContentJson(json).publishedAt ?? DateTime(0);
+    final sorted = [...data]..sort((a, b) => published(b).compareTo(published(a)));
+    return sorted.map(_parseNews).toList();
+  }
+
   Alert _parseAlert(dynamic json) {
+    final c = ContentJson(json);
     return Alert(
-      title: json['title'] ?? json['message'] ?? 'No title',
-      type: json['type'] ?? json['alert_type'] ?? 'SERVICE',
-      snippet: json['description'] ?? json['snippet'] ?? json['message'] ?? '',
-      color: _getAlertColor(json['category'] ?? json['alert_type'] ?? 'SERVICE'),
+      title: c.title,
+      type: c.alertType.toUpperCase(),
+      snippet: c.summary,
+      color: _getAlertColor(c.alertType),
+      full: alert_page.alertFromJson(json),
+      publishedAt: c.publishedAt,
     );
   }
 
   NewsArticle _parseNews(dynamic json) {
-
-    dynamic rawImage = json['featured_images'] ?? json['image'];
-
-  List<dynamic> images;
-
-  if (rawImage == null) {
-    // No image at all → fallback placeholder
-    images = ['https://picsum.photos/600/400'];
-  } else if (rawImage is List) {
-    // Already a list from API → keep it
-    images = rawImage;
-  } else if (rawImage is String) {
-    // Single image string → wrap it in a list
-    images = [rawImage];
-  } else {
-    // Unexpected type → fallback
-    images = ['https://picsum.photos/600/400'];
-  }
-
+    final c = ContentJson(json);
     return NewsArticle(
-      title: json['title'] ?? 'No title',
-      category: json['category'] ?? 'General',
-      snippet: json['description'] ?? json['snippet'] ?? json['excerpt'] ?? '',
-      timeAgo: _formatTimeAgo(json['created_at'] ?? json['published_at']),
-      imageUrl:  images ,
+      title: c.title,
+      category: c.category,
+      snippet: c.summary,
+      timeAgo: c.timeAgo,
+      imageUrl: c.images,
+      full: news_page.newsFromJson(json),
     );
   }
 
@@ -330,34 +337,11 @@ class _HomeDashboardPageState extends State<HomeDashboardPage> {
       case 'EMERGENCY':
         return Colors.red.shade700;
       case 'WEATHER':
-        return Colors.blue.shade700;
+        return BrandColors.primary;
       case 'SERVICE':
         return Colors.orange.shade700;
       default:
         return Colors.grey.shade700;
-    }
-  }
-
-  String _formatTimeAgo(dynamic dateTime) {
-    if (dateTime == null) return 'Recently';
-    
-    try {
-      final DateTime parsedDate = DateTime.parse(dateTime.toString());
-      final Duration difference = DateTime.now().difference(parsedDate);
-      
-      if (difference.inDays > 7) {
-        return '${difference.inDays} days ago';
-      } else if (difference.inDays > 0) {
-        return '${difference.inDays} day${difference.inDays > 1 ? 's' : ''} ago';
-      } else if (difference.inHours > 0) {
-        return '${difference.inHours} hour${difference.inHours > 1 ? 's' : ''} ago';
-      } else if (difference.inMinutes > 0) {
-        return '${difference.inMinutes} minute${difference.inMinutes > 1 ? 's' : ''} ago';
-      } else {
-        return 'Just now';
-      }
-    } catch (e) {
-      return 'Recently';
     }
   }
 
@@ -399,7 +383,7 @@ Widget build(BuildContext context){
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
-                          'Using cached data: $_alertsErrorMessage',
+                          'Could not load alerts: $_alertsErrorMessage',
                           style: TextStyle(color: Colors.orange.shade900, fontSize: 12),
                         ),
                       ),
@@ -443,7 +427,7 @@ Widget build(BuildContext context){
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
-                          'Using cached data: $_newsErrorMessage',
+                          'Could not load news: $_newsErrorMessage',
                           style: TextStyle(color: Colors.orange.shade900, fontSize: 12),
                         ),
                       ),
@@ -456,9 +440,9 @@ Widget build(BuildContext context){
                     height: 200,
                     child: Center(child: CircularProgressIndicator()),
                   )
-                : NewsFeed(news: _newsList),
+                : NewsFeed(news: _newsList.take(_visibleNews).toList()),
             //const SizedBox(height: 40),
-            elevatedButton(context),
+            if (!_isLoadingNews && _newsList.length > _visibleNews) elevatedButton(context),
             const SizedBox(height: 40),
           ],
         ),
@@ -474,14 +458,10 @@ Widget elevatedButton(BuildContext context){
         children: [
         Expanded(  
         child:ElevatedButton(
-                onPressed: () async{
-                    if (widget.onNavigateToTab != null) {
-                  widget.onNavigateToTab!(2); 
-                    }
-                  },
+                onPressed: () => setState(() => _visibleNews += _moreNews),
                 style: ElevatedButton.styleFrom(
                   padding: const EdgeInsets.symmetric(vertical: 16),
-                  backgroundColor: const Color(0xFF003399),
+                  backgroundColor: BrandColors.primary,
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(10),
                   ),
@@ -626,9 +606,7 @@ AppBar _buildAppBar(BuildContext context) {
       final response = await _apiService.getAlerts(title: title);
       
       if (response.success && response.data != null) {
-        final List<dynamic> alertsData = response.data is List 
-            ? response.data 
-            : (response.data['results'] ?? response.data['data'] ?? []);
+        final List<dynamic> alertsData = visibleContent(response.data);
         
         setState(() {
           _alerts = alertsData.map((json) => _parseAlert(json)).toList();
@@ -662,12 +640,11 @@ AppBar _buildAppBar(BuildContext context) {
       final response = await _apiService.getNews(title: title);
       
       if (response.success && response.data != null) {
-        final List<dynamic> newsData = response.data is List 
-            ? response.data 
-            : (response.data['results'] ?? response.data['data'] ?? []);
+        final List<dynamic> newsData = visibleContent(response.data);
         
         setState(() {
-          _newsList = newsData.map((json) => _parseNews(json)).toList();
+          _newsList = _latestFirst(newsData);
+          _visibleNews = _initialNews;
           _isLoadingNews = false;
         });
       } else {
@@ -880,6 +857,7 @@ class AlertCard extends StatelessWidget {
 
   // Convert home_page Alert to alert_page Alert
   alert_page.Alert _convertToAlertPageAlert(Alert alert) {
+    if (alert.full != null) return alert.full!;
     // Map String type to AlertType enum
     alert_page.AlertType alertType;
     switch (alert.type.toUpperCase()) {
@@ -977,10 +955,11 @@ class AlertCard extends StatelessWidget {
               overflow: TextOverflow.ellipsis,
             ),
             const Spacer(),
-            Text(
-              context.strings.postedDaysAgo, // Mock date
-              style: TextStyle(color: Colors.grey.shade600, fontSize: 10),
-            ),
+            if (alert.publishedAt != null)
+              PostedTime(
+                publishedAt: alert.publishedAt!,
+                style: TextStyle(color: Colors.grey.shade600, fontSize: 10),
+              ),
           ],
         ),
       ),
@@ -1064,7 +1043,7 @@ class EmergencyContactCard extends StatelessWidget {
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(12.0),
                 ),
-                side: const BorderSide(color: Color(0xFF1A4D9E), width: 1.5),
+                side: const BorderSide(color: BrandColors.primary, width: 1.5),
               ),
               onPressed: () {
                 // Navigate to emergency contacts
@@ -1077,13 +1056,13 @@ class EmergencyContactCard extends StatelessWidget {
                     context.strings.emergencyContactsList,
                     style: const TextStyle(
                       //color: Colors.blue,
-                      color: Color(0xFF1A4D9E),
+                      color: BrandColors.primary,
                       fontWeight: FontWeight.bold,
                       fontSize: 16,
                     ),
                   ),
                   const SizedBox(width: 8),
-                  const Icon(Icons.arrow_forward, color: Color(0xFF1A4D9E),),
+                  const Icon(Icons.arrow_forward, color: BrandColors.primary,),
                 ],
               ),
             ),
@@ -1112,7 +1091,7 @@ class EmergencyContactsBlock extends StatelessWidget {
         ),
         child: Row(
           children: [
-            const Icon(Icons.contact_phone, color: Color(0xFF1E88E5), size: 40),
+            const Icon(Icons.contact_phone, color: BrandColors.primary, size: 40),
             const SizedBox(width: 15),
             Expanded(
               child: Column(
@@ -1184,6 +1163,7 @@ class NewsCard extends StatelessWidget {
 
   // Convert home_page NewsArticle to news_page NewsArticle
   news_page.NewsArticle _convertToNewsPageArticle(NewsArticle article) {
+    if (article.full != null) return article.full!;
     // Convert List<dynamic> to List<String>
     List<String> imageUrls = article.imageUrl
         .map((item) => item.toString())
@@ -1244,8 +1224,8 @@ class NewsCard extends StatelessWidget {
             // Image Thumbnail
             ClipRRect(
               borderRadius: BorderRadius.circular(8.0),
-              child: Image.network(
-                 article.imageUrl[0],
+              child: SafeNetworkImage(
+                 url: article.imageUrl.isNotEmpty ? article.imageUrl.first.toString() : null,
                  width: 120,
                  height: 90,
                  fit: BoxFit.cover,
@@ -1293,11 +1273,14 @@ class NewsCard extends StatelessWidget {
                           ),
                         ),
                       ),
-                      const Spacer(),
+                      const SizedBox(width: 6),
                       // Time Ago
-                      Text(
-                        article.timeAgo,
-                        style: const TextStyle(color: Colors.grey, fontSize: 10),
+                      Expanded(
+                        child: Text(
+                          article.timeAgo,
+                          textAlign: TextAlign.end,
+                          style: const TextStyle(color: Colors.grey, fontSize: 10),
+                        ),
                       ),
                     ],
                   ),

@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:mgov_apps/core/theme/brand_colors.dart';
 import 'package:go_router/go_router.dart';
 import 'package:mgov_apps/features/gov_connect/pages/forget_password_page.dart';
 import 'package:mgov_apps/features/gov_connect/pages/home_page.dart';
+import 'package:mgov_apps/features/gov_connect/pages/notifications_page.dart';
 import 'package:mgov_apps/features/gov_connect/pages/register_page.dart';
+import 'package:mgov_apps/features/gov_connect/pages/activate_page.dart';
 import 'package:provider/provider.dart';
 import 'package:mgov_apps/features/gov_connect/pages/login_page.dart';
 import 'package:mgov_apps/features/gov_connect/pages/onboarding_page.dart';
@@ -33,6 +36,7 @@ class GovConnectApp extends StatelessWidget {
    
 
     final GoRouter _router = GoRouter(
+    navigatorKey: rootNavigatorKey,
     initialLocation: '/',
     routes: [
       
@@ -75,6 +79,11 @@ class GovConnectApp extends StatelessWidget {
         ),
 
         GoRoute(
+        path: '/verify',
+        builder: (context, state) => ActivatePage(token: state.uri.queryParameters['t']),
+        ),
+
+        GoRoute(
         path: '/forget-password',
         builder: (context, state) {
           return ForgetPasswordPage();
@@ -99,8 +108,9 @@ class GovConnectApp extends StatelessWidget {
       child: Consumer<LanguageProvider>(
         builder: (context, languageProvider, child) {
           return MaterialApp.router(
-            title: 'MyGov Connect',
+            title: 'GCS Connect',
             debugShowCheckedModeBanner: false,
+            theme: BrandColors.theme,
             locale: languageProvider.locale,
             routerConfig: _router,       
           );

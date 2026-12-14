@@ -1,11 +1,13 @@
 import 'package:flutter/material.dart';
-import 'dart:convert';
-import 'package:mgov_apps/core/utils/local_storage_stub.dart';
+import 'package:mgov_apps/core/theme/brand_colors.dart';
+import 'package:mgov_apps/core/auth/user_session.dart';
 import 'package:mgov_apps/features/gov_connect/core/api_service.dart';
+import 'package:mgov_apps/features/gov_connect/models/content_parser.dart';
 import 'package:mgov_apps/features/gov_connect/pages/alert_detail_page.dart';
 import 'package:mgov_apps/features/gov_connect/pages/alert_page.dart' as alert_page;
 import 'package:mgov_apps/features/gov_connect/pages/news_detail_page.dart';
 import 'package:mgov_apps/features/gov_connect/pages/news_page.dart' as news_page;
+import 'package:mgov_apps/features/gov_connect/pages/surveys_polls_page.dart';
 
 class SavedContentPage extends StatefulWidget {
   const SavedContentPage({super.key});
@@ -21,10 +23,12 @@ class _SavedContentPageState extends State<SavedContentPage> with SingleTickerPr
   // Bookmarked titles
   List<String> _bookmarkedAlerts = [];
   List<String> _bookmarkedNews = [];
+  List<String> _bookmarkedSurveys = []; // keys like "survey:3" / "poll:3"
   
   // Filtered items
   List<alert_page.Alert> _savedAlerts = [];
   List<news_page.NewsArticle> _savedNews = [];
+  List<SurveyOrPoll> _savedSurveys = [];
   
   bool _isLoading = true;
   String? _errorMessage;
@@ -32,7 +36,7 @@ class _SavedContentPageState extends State<SavedContentPage> with SingleTickerPr
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 2, vsync: this);
+    _tabController = TabController(length: 3, vsync: this);
     _loadSavedContent();
   }
 
@@ -49,22 +53,27 @@ class _SavedContentPageState extends State<SavedContentPage> with SingleTickerPr
     });
 
     try {
-      // Load bookmarked titles
-      final alertsJson = await getFromLocalStorage('bookmarked_alerts');
-      final newsJson = await getFromLocalStorage('bookmarked_news');
-      
-      if (alertsJson != null) {
-        _bookmarkedAlerts = List<String>.from(jsonDecode(alertsJson));
+      // Only the signed-in user's own bookmarks
+      if (!await UserSession.isLoggedIn()) {
+        if (!mounted) return;
+        setState(() {
+          _isLoading = false;
+          _savedAlerts = [];
+          _savedNews = [];
+          _savedSurveys = [];
+          _errorMessage = 'Please log in to see your saved content.';
+        });
+        return;
       }
-      
-      if (newsJson != null) {
-        _bookmarkedNews = List<String>.from(jsonDecode(newsJson));
-      }
+      _bookmarkedAlerts = await UserBookmarks.read(UserBookmarks.alerts);
+      _bookmarkedNews = await UserBookmarks.read(UserBookmarks.news);
+      _bookmarkedSurveys = await UserBookmarks.read(UserBookmarks.surveys);
 
       // Fetch all alerts and news
       await Future.wait([
         _fetchAndFilterAlerts(),
         _fetchAndFilterNews(),
+        _fetchAndFilterSurveys(),
       ]);
 
       setState(() {
@@ -83,9 +92,7 @@ class _SavedContentPageState extends State<SavedContentPage> with SingleTickerPr
       final response = await _apiService.getAlerts();
       
       if (response.success && response.data != null) {
-        final List<dynamic> alertsData = response.data is List 
-            ? response.data 
-            : (response.data['results'] ?? response.data['data'] ?? []);
+        final List<dynamic> alertsData = visibleContent(response.data);
         
         final allAlerts = alertsData.map((json) => _parseAlert(json)).toList();
         
@@ -101,14 +108,32 @@ class _SavedContentPageState extends State<SavedContentPage> with SingleTickerPr
     }
   }
 
+  Future<void> _fetchAndFilterSurveys() async {
+    try {
+      if (_bookmarkedSurveys.isEmpty) {
+        setState(() => _savedSurveys = []);
+        return;
+      }
+      final token = await UserSession.accessToken();
+      final results = await Future.wait([
+        _apiService.getSurveys(token: token),
+        _apiService.getPolls(token: token),
+      ]);
+      final all = surveyOrPollsFromResponses(results[0], results[1]);
+      setState(() {
+        _savedSurveys = all.where((item) => _bookmarkedSurveys.contains(item.bookmarkKey)).toList();
+      });
+    } catch (e) {
+      print('Error fetching surveys: $e');
+    }
+  }
+
   Future<void> _fetchAndFilterNews() async {
     try {
       final response = await _apiService.getNews();
       
       if (response.success && response.data != null) {
-        final List<dynamic> newsData = response.data is List 
-            ? response.data 
-            : (response.data['results'] ?? response.data['data'] ?? []);
+        final List<dynamic> newsData = visibleContent(response.data);
         
         final allNews = newsData.map((json) => _parseNews(json)).toList();
         
@@ -124,82 +149,9 @@ class _SavedContentPageState extends State<SavedContentPage> with SingleTickerPr
     }
   }
 
-  alert_page.Alert _parseAlert(dynamic json) {
-    return alert_page.Alert(
-      title: json['title'] ?? json['message'] ?? 'No title',
-      type: _getAlertType(json['type'] ?? json['alert_type'] ?? 'SERVICE'),
-      date: json['date'] ?? json['created_at'] ?? '',
-      location: json['location'] ?? json['address'] ?? '',
-      time: json['time'],
-      status: json['status'],
-      details: json['description'] ?? json['details'] ?? json['message'],
-      evacuationCenters: json['evacuation_centers'] != null 
-          ? List<String>.from(json['evacuation_centers'])
-          : null,
-    );
-  }
+  alert_page.Alert _parseAlert(dynamic json) => alert_page.alertFromJson(json);
 
-  news_page.NewsArticle _parseNews(dynamic json) {
-    dynamic rawImage = json['featured_images'] ?? json['image'];
-    List<String> images;
-
-    if (rawImage == null) {
-      images = ['https://picsum.photos/600/400'];
-    } else if (rawImage is List) {
-      images = rawImage.map((e) => e.toString()).toList();
-    } else if (rawImage is String) {
-      images = [rawImage];
-    } else {
-      images = ['https://picsum.photos/600/400'];
-    }
-
-    return news_page.NewsArticle(
-      title: json['title'] ?? 'No title',
-      category: json['category'] ?? 'General',
-      snippet: json['description'] ?? json['snippet'] ?? json['excerpt'] ?? '',
-      timeAgo: _formatTimeAgo(json['created_at'] ?? json['published_at']),
-      imageUrls: images,
-      date: json['date'],
-      time: json['time'],
-      headline: json['headline'],
-      articleBody: json['body'] ?? json['content'] ?? json['article_body'],
-    );
-  }
-
-  alert_page.AlertType _getAlertType(String type) {
-    switch (type.toUpperCase()) {
-      case 'EMERGENCY':
-        return alert_page.AlertType.emergency;
-      case 'WEATHER':
-        return alert_page.AlertType.weather;
-      case 'SERVICE':
-      default:
-        return alert_page.AlertType.service;
-    }
-  }
-
-  String _formatTimeAgo(dynamic dateTime) {
-    if (dateTime == null) return 'Recently';
-    
-    try {
-      final DateTime parsedDate = DateTime.parse(dateTime.toString());
-      final Duration difference = DateTime.now().difference(parsedDate);
-      
-      if (difference.inDays > 7) {
-        return '${difference.inDays} days ago';
-      } else if (difference.inDays > 0) {
-        return '${difference.inDays} day${difference.inDays > 1 ? 's' : ''} ago';
-      } else if (difference.inHours > 0) {
-        return '${difference.inHours} hour${difference.inHours > 1 ? 's' : ''} ago';
-      } else if (difference.inMinutes > 0) {
-        return '${difference.inMinutes} minute${difference.inMinutes > 1 ? 's' : ''} ago';
-      } else {
-        return 'Just now';
-      }
-    } catch (e) {
-      return 'Recently';
-    }
-  }
+  news_page.NewsArticle _parseNews(dynamic json) => news_page.newsFromJson(json);
 
   @override
   Widget build(BuildContext context) {
@@ -215,12 +167,13 @@ class _SavedContentPageState extends State<SavedContentPage> with SingleTickerPr
         centerTitle: false,
         bottom: TabBar(
           controller: _tabController,
-          labelColor: Colors.blue.shade700,
+          labelColor: BrandColors.primary,
           unselectedLabelColor: Colors.grey,
-          indicatorColor: Colors.blue.shade700,
+          indicatorColor: BrandColors.primary,
           tabs: const [
             Tab(text: 'Alerts'),
             Tab(text: 'News'),
+            Tab(text: 'Surveys & Polls'),
           ],
         ),
       ),
@@ -245,6 +198,7 @@ class _SavedContentPageState extends State<SavedContentPage> with SingleTickerPr
                   children: [
                     _buildAlertsTab(),
                     _buildNewsTab(),
+                    _buildSurveysTab(),
                   ],
                 ),
     );
@@ -281,7 +235,7 @@ class _SavedContentPageState extends State<SavedContentPage> with SingleTickerPr
                 Icons.warning_amber_rounded,
                 color: alert.type == alert_page.AlertType.emergency
                     ? Colors.red
-                    : Colors.blue,
+                    : BrandColors.primary,
               ),
               title: Text(
                 alert.title,
@@ -299,6 +253,35 @@ class _SavedContentPageState extends State<SavedContentPage> with SingleTickerPr
               },
             ),
           );
+        },
+      ),
+    );
+  }
+
+  Widget _buildSurveysTab() {
+    if (_savedSurveys.isEmpty) {
+      return Center(
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(Icons.bookmark_border, size: 64, color: Colors.grey.shade400),
+            const SizedBox(height: 16),
+            Text(
+              'No saved surveys or polls',
+              style: TextStyle(fontSize: 16, color: Colors.grey.shade600),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return RefreshIndicator(
+      onRefresh: _loadSavedContent,
+      child: ListView.builder(
+        itemCount: _savedSurveys.length,
+        itemBuilder: (context, index) {
+          // The same card as the Surveys & Polls tab (Survey and Poll look different).
+          return SurveyPollCard(item: _savedSurveys[index], onRefresh: _loadSavedContent);
         },
       ),
     );

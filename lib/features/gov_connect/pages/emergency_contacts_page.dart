@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:mgov_apps/core/theme/brand_colors.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:mgov_apps/features/gov_connect/models/directory_listing_model.dart';
 import 'package:mgov_apps/features/gov_connect/core/api_service.dart';
@@ -221,7 +222,7 @@ class _EmergencyContactsPageState extends State<EmergencyContactsPage> {
                   '${_filteredContacts.length} Results',
                   style: TextStyle(
                     fontSize: 14,
-                    color: Colors.blue.shade700,
+                    color: BrandColors.primary,
                     fontWeight: FontWeight.w600,
                   ),
                 ),
@@ -327,12 +328,12 @@ class _EmergencyContactsPageState extends State<EmergencyContactsPage> {
                 ),
               ),
               selected: isSelected,
-              selectedColor: Colors.blue.shade700,
+              selectedColor: BrandColors.primary,
               backgroundColor: Colors.grey.shade100,
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(20),
                 side: BorderSide(
-                  color: isSelected ? Colors.blue.shade700 : Colors.grey.shade300,
+                  color: isSelected ? BrandColors.primary : Colors.grey.shade300,
                 ),
               ),
               onSelected: (bool selected) {
@@ -401,7 +402,7 @@ class _ContactCardState extends State<ContactCard> {
       case ContactType.hospital:
         return Colors.green.shade700;
       case ContactType.police:
-        return Colors.blue.shade700;
+        return BrandColors.primary;
       case ContactType.fireDepartment:
         return Colors.red.shade700;
       case ContactType.ministry:
@@ -422,7 +423,7 @@ class _ContactCardState extends State<ContactCard> {
       case ContactType.hospital:
         return Colors.green.shade50;
       case ContactType.police:
-        return Colors.blue.shade50;
+        return BrandColors.light;
       case ContactType.fireDepartment:
         return Colors.red.shade50;
       case ContactType.ministry:
@@ -670,8 +671,8 @@ class _ContactCardState extends State<ContactCard> {
                   child: OutlinedButton(
                     onPressed: () => _makePhoneCall(widget.contact.phone),
                     style: OutlinedButton.styleFrom(
-                      foregroundColor: Colors.blue.shade700,
-                      side: BorderSide(color: Colors.blue.shade700),
+                      foregroundColor: BrandColors.primary,
+                      side: BorderSide(color: BrandColors.primary),
                       padding: const EdgeInsets.symmetric(vertical: 12),
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(8),

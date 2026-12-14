@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:mgov_apps/core/theme/brand_colors.dart';
 import 'package:mgov_apps/core/localization/language_provider.dart';
 import 'package:mgov_apps/features/gov_connect/pages/home_page.dart';
 
@@ -210,7 +211,7 @@ class _FilterSearchModalState extends State<FilterSearchModal> {
         }
       },
       avatar: Icon(icon, size: 18),
-      selectedColor: Colors.blue.shade700,
+      selectedColor: BrandColors.primary,
       backgroundColor: Colors.grey.shade100,
       labelStyle: TextStyle(
         color: isSelected ? Colors.white : Colors.black,
@@ -220,7 +221,7 @@ class _FilterSearchModalState extends State<FilterSearchModal> {
       shape: RoundedRectangleBorder(
       borderRadius: BorderRadius.circular(16),
       side: BorderSide(
-        color: isSelected ? Colors.blue.shade700 : Colors.grey.shade300,
+        color: isSelected ? BrandColors.primary : Colors.grey.shade300,
       ),
     ),
     );
@@ -255,7 +256,7 @@ class _FilterSearchModalState extends State<FilterSearchModal> {
               height: 50,
               width: 50,
               decoration: BoxDecoration(
-                color: Colors.blue.shade700,
+                color: BrandColors.primary,
                 borderRadius: BorderRadius.circular(10),
               ),
               child: IconButton(
@@ -431,7 +432,7 @@ class _FilterSearchModalState extends State<FilterSearchModal> {
               _rememberPreference = value ?? false;
             });
           },
-          activeColor: Colors.blue.shade700,
+          activeColor: BrandColors.primary,
         ),
         Text(context.strings.rememberMyPreference),
       ],
@@ -458,8 +459,8 @@ class _FilterSearchModalState extends State<FilterSearchModal> {
             child: OutlinedButton(
               onPressed: _clearFilters,
               style: OutlinedButton.styleFrom(
-                foregroundColor: Colors.blue.shade700,
-                side: BorderSide(color: Colors.blue.shade700),
+                foregroundColor: BrandColors.primary,
+                side: BorderSide(color: BrandColors.primary),
                 padding: const EdgeInsets.symmetric(vertical: 14),
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(8),
@@ -473,7 +474,7 @@ class _FilterSearchModalState extends State<FilterSearchModal> {
           child: ElevatedButton( 
             onPressed: _applyFilters,
             style: ElevatedButton.styleFrom(
-              backgroundColor: Colors.blue.shade700,
+              backgroundColor: BrandColors.primary,
               foregroundColor: Colors.white,
               padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 16), 
               shape: RoundedRectangleBorder(

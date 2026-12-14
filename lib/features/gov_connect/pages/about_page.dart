@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:mgov_apps/core/theme/brand_colors.dart';
 
 class AboutPage extends StatelessWidget {
   const AboutPage({super.key});
@@ -41,7 +42,7 @@ class AboutPage extends StatelessWidget {
             _buildSectionTitle('Ownership & Technology'),
             _buildInfoCard(
               title: 'Owned and Managed by:',
-              content: 'Government Communication Affairs (GCA)',
+              content: 'Government Communication Service (GCS)',
               icon: Icons.account_balance,
             ),
             const SizedBox(height: 10),
@@ -86,12 +87,12 @@ class AboutPage extends StatelessWidget {
             _buildContactInfo(
               icon: Icons.call_outlined,
               title: 'Phone',
-              detail: '+251 11 155 1234 (GCA Headquarters)',
+              detail: '+251 11 155 1234 (GCS Headquarters)',
             ),
             _buildContactInfo(
               icon: Icons.location_on_outlined,
               title: 'Address',
-              detail: 'Government Communication Affairs,\nAddis Ababa, Ethiopia',
+              detail: 'Government Communication Service,\nAddis Ababa, Ethiopia',
             ),
             const SizedBox(height: 30),
 
@@ -99,7 +100,7 @@ class AboutPage extends StatelessWidget {
             Container(
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
-                color: Colors.blue.shade50,
+                color: BrandColors.light,
                 borderRadius: BorderRadius.circular(8),
               ),
               child: Text(
@@ -108,7 +109,7 @@ class AboutPage extends StatelessWidget {
                 style: TextStyle(
                   fontSize: 15,
                   height: 1.5,
-                  color: Colors.blue.shade700,
+                  color: BrandColors.primary,
                   fontWeight: FontWeight.w600,
                 ),
               ),
@@ -151,7 +152,7 @@ class AboutPage extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(icon, color: Colors.blue.shade700, size: 24),
+          Icon(icon, color: BrandColors.primary, size: 24),
           const SizedBox(width: 10),
           Expanded(
             child: Column(
@@ -184,7 +185,7 @@ class AboutPage extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(icon, color: Colors.blue.shade700, size: 24),
+          Icon(icon, color: BrandColors.primary, size: 24),
           const SizedBox(width: 15),
           Expanded(
             child: Column(
@@ -224,7 +225,7 @@ class AboutPage extends StatelessWidget {
       padding: const EdgeInsets.symmetric(vertical: 8.0),
       child: Row(
         children: [
-          Icon(icon, color: Colors.blue.shade700, size: 22),
+          Icon(icon, color: BrandColors.primary, size: 22),
           const SizedBox(width: 15),
           Column(
             crossAxisAlignment: CrossAxisAlignment.start,

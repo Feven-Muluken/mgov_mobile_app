@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:mgov_apps/core/theme/brand_colors.dart';
 import 'package:mgov_apps/features/gov_connect/pages/submit_feedback_page.dart';
 import 'package:mgov_apps/features/gov_connect/pages/survey_detail_page.dart';
 import 'package:mgov_apps/core/localization/language_provider.dart';
+import 'package:mgov_apps/features/gov_connect/models/content_parser.dart';
 import 'package:mgov_apps/features/gov_connect/models/poll_model.dart';
 import 'package:mgov_apps/features/gov_connect/models/survey_model.dart';
 import 'package:mgov_apps/features/gov_connect/core/api_service.dart';
@@ -12,14 +14,23 @@ import 'package:mgov_apps/core/utils/local_storage_stub.dart';
 enum SurveyType { survey, poll }
 
 class SurveyQuestion {
+  /// The backend's question id. Answers are saved under this id.
+  final int? id;
   final String questionText;
   final List<String> options;
-  final String questionType; // e.g., 'radio', 'text', 'rating'
+  final String questionType; // backend value, e.g. 'multiple_choice_single', 'text_short', 'rating'
+  final bool isRequired;
+  final int ratingMin;
+  final int ratingMax;
 
   SurveyQuestion({
+    this.id,
     required this.questionText,
     required this.options,
     required this.questionType,
+    this.isRequired = true,
+    this.ratingMin = 1,
+    this.ratingMax = 5,
   });
 }
 
@@ -47,6 +58,19 @@ class SurveyOrPoll {
     this.id,
     this.userHasVoted,
   });
+
+  /// True when this item belongs under the category chip [chip] (e.g. "Transport", "Health").
+  /// Uses the backend's category when there is one; surveys and polls have none yet,
+  /// so otherwise the chip word is looked for in the title and description.
+  bool matchesCategory(String chip) {
+    final wanted = chip.trim().toLowerCase();
+    if (wanted.isEmpty) return true;
+    if ((category ?? '').trim().toLowerCase() == wanted) return true;
+    return '$title ${description ?? ''}'.toLowerCase().contains(wanted);
+  }
+
+  /// Stable key for bookmarks, e.g. "survey:3" or "poll:3" (a survey and a poll can share an id).
+  String? get bookmarkKey => id == null ? null : '${type.name}:$id';
 
   // Factory to create from Poll model
   factory SurveyOrPoll.fromPoll(Poll poll) {
@@ -81,29 +105,48 @@ class SurveyOrPoll {
       status: survey.status,
       description: survey.description,
       id: survey.id,
+      userHasVoted: survey.userHasResponded,
       questions: survey.questions
           .map((q) => SurveyQuestion(
+                id: q.id,
                 questionText: q.questionText,
                 options: q.options,
                 questionType: q.questionType,
+                isRequired: q.isRequired,
+                ratingMin: q.ratingMin,
+                ratingMax: q.ratingMax,
               ))
           .toList(),
     );
   }
 
-  static String _calculateDaysRemaining(String? endDate) {
-    if (endDate == null) return 'No deadline';
-    try {
-      final end = DateTime.parse(endDate);
-      final now = DateTime.now();
-      final difference = end.difference(now).inDays;
-      if (difference < 0) return 'Expired';
-      if (difference == 0) return 'Ends today';
-      return '$difference days remaining';
-    } catch (e) {
-      return 'No deadline';
+  static String _calculateDaysRemaining(String? endDate) =>
+      formatTimeRemaining(endDate == null ? null : DateTime.tryParse(endDate));
+}
+
+/// Turns the surveys and polls API responses into one list. Used by the Surveys & Polls
+/// page and by Saved Content. One malformed item never drops the others.
+List<SurveyOrPoll> surveyOrPollsFromResponses(ApiResponse surveys, ApiResponse polls) {
+  final list = <SurveyOrPoll>[];
+  if (surveys.success && surveys.data != null) {
+    for (var json in extractList(surveys.data)) {
+      try {
+        list.add(SurveyOrPoll.fromSurvey(Survey.fromJson(Map<String, dynamic>.from(json))));
+      } catch (e) {
+        print('Error parsing survey: $e');
+      }
     }
   }
+  if (polls.success && polls.data != null) {
+    for (var json in extractList(polls.data)) {
+      try {
+        list.add(SurveyOrPoll.fromPoll(Poll.fromJson(Map<String, dynamic>.from(json))));
+      } catch (e) {
+        print('Error parsing poll: $e');
+      }
+    }
+  }
+  return list;
 }
 
 // --- The Main Page Widget ---
@@ -158,36 +201,15 @@ class _SurveysPollsPageState extends State<SurveysPollsPage> with SingleTickerPr
       final surveysResponse = results[0];
       final pollsResponse = results[1];
 
-      List<SurveyOrPoll> combinedList = [];
+      final List<SurveyOrPoll> combinedList = surveyOrPollsFromResponses(surveysResponse, pollsResponse);
 
-      // Process surveys
-      if (surveysResponse.success && surveysResponse.data != null) {
-        final surveysData = surveysResponse.data['results'] as List?;
-        if (surveysData != null) {
-          for (var surveyJson in surveysData) {
-            try {
-              final survey = Survey.fromJson(surveyJson);
-              combinedList.add(SurveyOrPoll.fromSurvey(survey));
-            } catch (e) {
-              print('Error parsing survey: $e');
-            }
-          }
-        }
-      }
-
-      // Process polls
-      if (pollsResponse.success && pollsResponse.data != null) {
-        final pollsData = pollsResponse.data['results'] as List?;
-        if (pollsData != null) {
-          for (var pollJson in pollsData) {
-            try {
-              final poll = Poll.fromJson(pollJson);
-              combinedList.add(SurveyOrPoll.fromPoll(poll));
-            } catch (e) {
-              print('Error parsing poll: $e');
-            }
-          }
-        }
+      // Both requests failed (no token, expired login, server down...): say so.
+      if (!surveysResponse.success && !pollsResponse.success) {
+        setState(() {
+          _errorMessage = 'Could not load surveys and polls: ${surveysResponse.message}';
+          _isLoading = false;
+        });
+        return;
       }
 
       setState(() {
@@ -220,7 +242,7 @@ class _SurveysPollsPageState extends State<SurveysPollsPage> with SingleTickerPr
       } else {
         // Filter by category (Transport, Health, etc.)
         _filteredSurveysPolls = _allSurveysPolls
-            .where((item) => item.category == _selectedCategory)
+            .where((item) => item.matchesCategory(_selectedCategory))
             .toList();
       }
     });
@@ -256,7 +278,7 @@ class _SurveysPollsPageState extends State<SurveysPollsPage> with SingleTickerPr
                   '${_filteredSurveysPolls.length} ${context.strings.results}',
                   style: TextStyle(
                     fontSize: 14,
-                    color: Colors.blue.shade700,
+                    color: BrandColors.primary,
                     fontWeight: FontWeight.w600,
                   ),
                 ),
@@ -348,12 +370,23 @@ class _SurveysPollsPageState extends State<SurveysPollsPage> with SingleTickerPr
   // --- Category Chips Widget ---
   Widget _buildCategoryChips() {
     final strings = context.strings;
-    final categoryData = [
+    final categoryData = <Map<String, String>>[
       {'key': 'Surveys', 'label': strings.surveys},
       {'key': 'Polls', 'label': strings.polls},
       {'key': 'All', 'label': strings.all},
       {'key': 'Transport', 'label': strings.transport},
       {'key': 'Health', 'label': strings.health},
+      // Any other category the backend sends is added after the fixed chips.
+      ...(_allSurveysPolls
+              .map((e) => e.category)
+              .whereType<String>()
+              .map((c) => c.trim())
+              .where((c) => c.isNotEmpty)
+              .where((c) => !['surveys', 'polls', 'all', 'transport', 'health'].contains(c.toLowerCase()))
+              .toSet()
+              .toList()
+            ..sort())
+          .map((c) => {'key': c, 'label': c}),
     ];
 
     return SingleChildScrollView(
@@ -361,8 +394,8 @@ class _SurveysPollsPageState extends State<SurveysPollsPage> with SingleTickerPr
       padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 8.0),
       child: Row(
         children: categoryData.map((categoryItem) {
-          final categoryKey = categoryItem['key'] as String;
-          final categoryLabel = categoryItem['label'] as String;
+          final categoryKey = categoryItem['key']!;
+          final categoryLabel = categoryItem['label']!;
           final isSelected = _selectedCategory == categoryKey;
           
           return Padding(
@@ -376,12 +409,12 @@ class _SurveysPollsPageState extends State<SurveysPollsPage> with SingleTickerPr
                 ),
               ),
               selected: isSelected,
-              selectedColor: Colors.blue.shade700,
+              selectedColor: BrandColors.primary,
               backgroundColor: Colors.grey.shade100,
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(20),
                 side: BorderSide(
-                  color: isSelected ? Colors.blue.shade700 : Colors.grey.shade300,
+                  color: isSelected ? BrandColors.primary : Colors.grey.shade300,
                 ),
               ),
               onSelected: (bool selected) {
@@ -411,7 +444,7 @@ class _SurveysPollsPageState extends State<SurveysPollsPage> with SingleTickerPr
         Expanded( 
         child:TabBar(
           controller: _tabController,
-          indicatorColor: Colors.blue.shade700,
+          indicatorColor: BrandColors.primary,
           labelColor: Colors.black,
           unselectedLabelColor: Colors.grey.shade600,
           labelStyle: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
@@ -430,12 +463,12 @@ class _SurveysPollsPageState extends State<SurveysPollsPage> with SingleTickerPr
             Navigator.push(context, MaterialPageRoute(builder: (context) => SubmitFeedbackPage()));
           },
           style: OutlinedButton.styleFrom(
-            side: const BorderSide(color: Colors.blue),
+            side: const BorderSide(color: BrandColors.primary),
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(8),
             ),
           ),
-          child: const Text('Feedback', style: TextStyle(color: Colors.blue),),
+          child: const Text('Feedback', style: TextStyle(color: BrandColors.primary),),
         ),
         ]
         ),
@@ -653,14 +686,14 @@ class _SurveyPollCardState extends State<SurveyPollCard> {
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                   decoration: BoxDecoration(
-                    color: Colors.blue.shade50,
+                    color: BrandColors.light,
                     borderRadius: BorderRadius.circular(4),
                   ),
                   child: Text(
                     widget.item.category!,
                     style: TextStyle(
                       fontSize: 12,
-                      color: Colors.blue.shade700,
+                      color: BrandColors.primary,
                       fontWeight: FontWeight.w600,
                     ),
                   ),

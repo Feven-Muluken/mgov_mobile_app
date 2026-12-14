@@ -1,6 +1,22 @@
 import 'package:flutter/material.dart';
-import 'package:mgov_apps/core/utils/local_storage_stub.dart';
+import 'package:mgov_apps/core/theme/brand_colors.dart';
+import 'package:mgov_apps/core/auth/user_session.dart';
 import 'package:mgov_apps/features/gov_connect/core/api_service.dart';
+import 'package:mgov_apps/modules/notifications/notification_service.dart';
+
+/// The app's navigator, so a tapped push can open the notifications page.
+final GlobalKey<NavigatorState> rootNavigatorKey = GlobalKey<NavigatorState>();
+
+bool _pageIsOpen = false;
+
+/// Shows the notifications page after the user taps a notification.
+Future<void> openNotificationsPage() async {
+  NotificationService.notifyChanged();
+  if (_pageIsOpen || !await UserSession.isLoggedIn()) return;
+  rootNavigatorKey.currentState?.push(
+    MaterialPageRoute(builder: (context) => const NotificationsPage()),
+  );
+}
 
 /// One notification delivered to the logged-in user (from GET /notifications/list/).
 class AppNotification {
@@ -53,22 +69,40 @@ class NotificationBell extends StatefulWidget {
   State<NotificationBell> createState() => _NotificationBellState();
 }
 
-class _NotificationBellState extends State<NotificationBell> {
+class _NotificationBellState extends State<NotificationBell>
+    with WidgetsBindingObserver {
   int _unread = 0;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    NotificationService.changes.addListener(_loadUnread);
     _loadUnread();
   }
 
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    NotificationService.changes.removeListener(_loadUnread);
+    super.dispose();
+  }
+
+  /// Pushes may have arrived while the app was in the background.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _loadUnread();
+  }
+
   Future<void> _loadUnread() async {
-    final token = await getFromLocalStorage('access_token');
+    final token = await UserSession.accessToken();
     if (token == null) return;
     final response = await ApiService().getNotifications(token: token);
     if (!mounted) return;
     if (response.success && response.data is Map) {
       setState(() => _unread = (response.data['unread_count'] ?? 0) as int);
+      // Everything is read (perhaps on another phone): drop leftover banners.
+      if (_unread == 0) NotificationService.clearShownNotifications();
     }
   }
 
@@ -124,44 +158,67 @@ class _NotificationsPageState extends State<NotificationsPage> {
   @override
   void initState() {
     super.initState();
+    _pageIsOpen = true;
+    NotificationService.changes.addListener(_reload);
     _load();
   }
 
-  Future<void> _load() async {
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
-    final token = await getFromLocalStorage('access_token');
-    if (token == null) {
+  @override
+  void dispose() {
+    _pageIsOpen = false;
+    NotificationService.changes.removeListener(_reload);
+    super.dispose();
+  }
+
+  /// Fetch again without hiding the list, e.g. when a push arrives.
+  void _reload() => _load(quiet: true);
+
+  Future<void> _load({bool quiet = false}) async {
+    if (!quiet) {
       setState(() {
-        _loading = false;
-        _error = 'Please log in to see your notifications.';
+        _loading = true;
+        _error = null;
       });
-      return;
     }
-    final response = await _api.getNotifications(token: token);
+    final token = await UserSession.accessToken();
+    final response = token == null ? null : await _api.getNotifications(token: token);
     if (!mounted) return;
-    if (response.success && response.data is Map) {
+    if (response != null && response.success && response.data is Map) {
       final list = (response.data['notifications'] as List? ?? []);
       setState(() {
         _items = list.map((e) => AppNotification.fromJson(Map<String, dynamic>.from(e))).toList();
         _loading = false;
+        _error = null;
       });
-    } else {
+      if (_items.every((n) => n.isRead)) NotificationService.clearShownNotifications();
+    } else if (!quiet) {
       setState(() {
         _loading = false;
-        _error = response.message.toString();
+        _error = _errorText(response);
       });
     }
+  }
+
+  String _errorText(ApiResponse? response) {
+    if (response == null) return 'Please log in to see your notifications.';
+    if (response.statusCode == 401) return 'Your session has expired. Please log in again.';
+    if (response.statusCode == null) {
+      return 'No connection to the server. Check your internet and try again.';
+    }
+    return 'Something went wrong. Please try again later.';
   }
 
   Future<void> _open(AppNotification n) async {
     if (!n.isRead) {
       setState(() => n.isRead = true);
-      final token = await getFromLocalStorage('access_token');
-      if (token != null) {
-        await _api.markNotificationRead(id: n.id, token: token);
+      final token = await UserSession.accessToken();
+      final response =
+          token == null ? null : await _api.markNotificationRead(id: n.id, token: token);
+      if (response != null && response.success) {
+        NotificationService.notifyChanged();
+      } else {
+        n.isRead = false; // the server still counts it as unread
+        if (mounted) setState(() {});
       }
     }
     if (!mounted) return;
@@ -169,35 +226,43 @@ class _NotificationsPageState extends State<NotificationsPage> {
       context: context,
       builder: (context) => AlertDialog(
         title: Text(n.title),
-        content: Text(n.message),
+        content: SingleChildScrollView(child: Text(n.message)),
         actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Close'))],
       ),
     );
   }
 
   Future<void> _markAllRead() async {
-    final token = await getFromLocalStorage('access_token');
+    final token = await UserSession.accessToken();
     if (token == null) return;
     final response = await _api.markAllNotificationsRead(token: token);
+    if (!mounted) return;
     if (response.success) {
       setState(() {
         for (final n in _items) {
           n.isRead = true;
         }
       });
+      NotificationService.notifyChanged();
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(_errorText(response))),
+      );
     }
   }
 
   IconData _icon(String category) {
     switch (category) {
-      case 'emergency':
-      case 'alert':
+      case 'emergency_alert':
         return Icons.warning_amber_rounded;
-      case 'news':
+      case 'content_update':
+      case 'informational_update':
         return Icons.article_outlined;
-      case 'survey':
-      case 'poll':
+      case 'feedback_request':
         return Icons.poll_outlined;
+      case 'event_notification':
+      case 'service_reminder':
+        return Icons.event_outlined;
       default:
         return Icons.notifications_outlined;
     }
@@ -264,10 +329,10 @@ class _NotificationsPageState extends State<NotificationsPage> {
         itemBuilder: (context, index) {
           final n = _items[index];
           return ListTile(
-            tileColor: n.isRead ? null : Colors.blue.shade50,
+            tileColor: n.isRead ? null : BrandColors.light,
             leading: CircleAvatar(
-              backgroundColor: Colors.blue.shade100,
-              child: Icon(_icon(n.category), color: const Color(0xFF003399)),
+              backgroundColor: BrandColors.border,
+              child: Icon(_icon(n.category), color: BrandColors.primary),
             ),
             title: Text(
               n.title,

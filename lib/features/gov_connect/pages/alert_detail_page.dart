@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:mgov_apps/core/theme/brand_colors.dart';
 import 'package:share_plus/share_plus.dart';
-import 'dart:convert';
-import 'package:mgov_apps/core/utils/local_storage_stub.dart';
+import 'package:mgov_apps/core/auth/user_session.dart';
 import 'package:mgov_apps/features/gov_connect/pages/affected_areas_map_page.dart';
 import 'package:mgov_apps/features/gov_connect/pages/alert_page.dart';
 import 'package:mgov_apps/features/gov_connect/pages/emergency_contacts_page.dart';
@@ -19,6 +19,7 @@ class AlertDetailPage extends StatefulWidget {
 
 class _AlertDetailPageState extends State<AlertDetailPage> {
   bool _isBookmarked = false;
+  bool _canBookmark = false; // false for guests
 
   @override
   void initState() {
@@ -26,60 +27,36 @@ class _AlertDetailPageState extends State<AlertDetailPage> {
     _loadBookmarkState();
   }
 
-  /// Load bookmark state from storage
+  /// Bookmarks exist only for signed-in users.
   Future<void> _loadBookmarkState() async {
-    try {
-      final bookmarksJson = await getFromLocalStorage('bookmarked_alerts');
-      if (bookmarksJson != null) {
-        final List<dynamic> bookmarks = jsonDecode(bookmarksJson);
-        setState(() {
-          _isBookmarked = bookmarks.contains(widget.alert.title);
-        });
-      }
-    } catch (e) {
-      // Handle error silently
-    }
+    final loggedIn = await UserSession.isLoggedIn();
+    final saved = await UserBookmarks.read(UserBookmarks.alerts);
+    if (!mounted) return;
+    setState(() {
+      _canBookmark = loggedIn;
+      _isBookmarked = saved.contains(widget.alert.title);
+    });
   }
 
-  /// Toggle bookmark state
+  /// Toggle the signed-in user's bookmark
   Future<void> _toggleBookmark() async {
     try {
-      final bookmarksJson = await getFromLocalStorage('bookmarked_alerts');
-      List<String> bookmarks = [];
-      
-      if (bookmarksJson != null) {
-        bookmarks = List<String>.from(jsonDecode(bookmarksJson));
-      }
-
+      final nowSaved = await UserBookmarks.toggle(UserBookmarks.alerts, widget.alert.title);
+      if (!mounted) return;
       setState(() {
-        if (_isBookmarked) {
-          // Remove bookmark
-          bookmarks.remove(widget.alert.title);
-          _isBookmarked = false;
-        } else {
-          // Add bookmark
-          bookmarks.add(widget.alert.title);
-          _isBookmarked = true;
-        }
+        _canBookmark = nowSaved != null;
+        _isBookmarked = nowSaved ?? false;
       });
-
-      // Save updated bookmarks
-      await saveToLocalStorage('bookmarked_alerts', jsonEncode(bookmarks));
+      if (nowSaved == null) return;
 
       // Show feedback message
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              _isBookmarked 
-                  ? 'Alert bookmarked' 
-                  : 'Bookmark removed',
-            ),
-            duration: const Duration(seconds: 2),
-            backgroundColor: _isBookmarked ? Colors.green : Colors.grey,
-          ),
-        );
-      }
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(nowSaved ? 'Alert bookmarked' : 'Bookmark removed'),
+          duration: const Duration(seconds: 2),
+          backgroundColor: nowSaved ? Colors.green : Colors.grey,
+        ),
+      );
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -92,18 +69,17 @@ class _AlertDetailPageState extends State<AlertDetailPage> {
     }
   }
 
-
   // Helper to determine the color scheme based on the alert type
   Color get _alertColor {
     return widget.alert.type == AlertType.emergency
         ? Colors.red.shade400
-        : Colors.blue.shade400; // Assuming Red for Emergency
+        : BrandColors.primary; // Assuming Red for Emergency
   }
 
   Color get _alertBackgroundColor {
     return widget.alert.type == AlertType.emergency
         ? Colors.red.shade50
-        : Colors.blue.shade50; // Very light background
+        : BrandColors.light; // Very light background
   }
 
   /// Share alert details
@@ -243,13 +219,14 @@ class _AlertDetailPageState extends State<AlertDetailPage> {
       title: const Text('Alert', style: TextStyle(color: Colors.black)),
       centerTitle: true,
       actions: [
-        IconButton(
-          icon: Icon(
-            _isBookmarked ? Icons.bookmark : Icons.bookmark_border,
-            color: _isBookmarked ? Colors.blue.shade700 : Colors.grey,
+        if (_canBookmark)
+          IconButton(
+            icon: Icon(
+              _isBookmarked ? Icons.bookmark : Icons.bookmark_border,
+              color: _isBookmarked ? BrandColors.primary : Colors.grey,
+            ),
+            onPressed: _toggleBookmark,
           ),
-          onPressed: _toggleBookmark,
-        ),
       ],
     );
   }
@@ -292,27 +269,30 @@ class _AlertDetailPageState extends State<AlertDetailPage> {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text(
-                    'Issued',
-                    style: TextStyle(
-                      fontSize: 13,
-                      color: Colors.grey,
-                      fontWeight: FontWeight.w600,
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Issued',
+                      style: TextStyle(
+                        fontSize: 13,
+                        color: Colors.grey,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    '${widget.alert.date}${widget.alert.time != null ? ', ${widget.alert.time}' : ''}',
-                    style: const TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w600,
+                    const SizedBox(height: 4),
+                    Text(
+                      '${widget.alert.date}${widget.alert.time != null ? ', ${widget.alert.time}' : ''}',
+                      style: const TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
+              const SizedBox(width: 8),
               // Status Chip
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
@@ -393,8 +373,8 @@ class _AlertDetailPageState extends State<AlertDetailPage> {
               icon: const Icon(Icons.share, size: 18),
               label: const Text('Share'),
               style: OutlinedButton.styleFrom(
-                foregroundColor: Colors.blue.shade700,
-                side: BorderSide(color: Colors.blue.shade700),
+                foregroundColor: BrandColors.primary,
+                side: BorderSide(color: BrandColors.primary),
                 padding: const EdgeInsets.symmetric(vertical: 14),
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(8),
@@ -414,7 +394,7 @@ class _AlertDetailPageState extends State<AlertDetailPage> {
               icon: const Icon(Icons.call, size: 18),
               label: const Text('Call Emergency Contact'),
               style: ElevatedButton.styleFrom(
-                backgroundColor: Colors.blue.shade700,
+                backgroundColor: BrandColors.primary,
                 foregroundColor: Colors.white,
                 padding: const EdgeInsets.symmetric(vertical: 14),
                 shape: RoundedRectangleBorder(
@@ -513,7 +493,7 @@ class AffectedAreaCard extends StatelessWidget {
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(12.0),
                 ),
-                side: const BorderSide(color: Color(0xFF1A4D9E), width: 1.5),
+                side: const BorderSide(color: BrandColors.primary, width: 1.5),
               ),
               onPressed: () {
                 Navigator.push(context, MaterialPageRoute(builder: (context) => AffectedAreasMapPage()));
@@ -525,7 +505,7 @@ class AffectedAreaCard extends StatelessWidget {
                     "View Affected Areas On Map",
                     style: TextStyle(
                       //color: Colors.blue,
-                      color: Color(0xFF1A4D9E),
+                      color: BrandColors.primary,
                       fontWeight: FontWeight.bold,
                       fontSize: 16,
                     ),

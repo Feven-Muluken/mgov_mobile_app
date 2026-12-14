@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:mgov_apps/core/theme/brand_colors.dart';
 import 'package:mgov_apps/features/gov_connect/pages/alert_detail_page.dart';
 import 'package:mgov_apps/core/localization/language_provider.dart';
 import 'package:mgov_apps/features/gov_connect/core/api_service.dart';
+import 'package:mgov_apps/features/gov_connect/models/content_parser.dart';
 import 'package:mgov_apps/features/gov_connect/pages/filter_search_modal.dart';
 
 // --- Data Model and Enum for Alerts ---
@@ -46,102 +48,7 @@ class Alert {
 }
 
 // Mock Data List
-// final List<Alert> mockAlerts = [
-//   Alert(
-//     title: 'Heavy Rainfall Flood Warning — immediate Evacuation Required in Bahir Dar',
-//     type: AlertType.emergency,
-//     date: '1 day ago',
-//     location: 'Bahir Dar',
-//   ),
-//   Alert(
-//     title: 'Flood warning in Addis Ababa — Evacuate low-lying areas immediately',
-//     type: AlertType.emergency,
-//     date: 'Jan 21, 2025',
-//     location: 'Addis Ababa',
-//   ),
-//   Alert(
-//     title: 'Flood warning in Addis Ababa — Evacuate low-lying areas immediately',
-//     type: AlertType.weather,
-//     date: 'Jan 21, 2025',
-//     location: 'Addis Ababa',
-//   ),
-//   Alert(
-//     title: 'Flood warning in Addis Ababa — Evacuate low-lying areas immediately',
-//     type: AlertType.weather,
-//     date: 'Jan 21, 2025',
-//     location: 'Addis Ababa',
-//   ),
-//   Alert(
-//     title: 'High wind advisory in Dire Dawa. Secure outdoor items.',
-//     type: AlertType.weather,
-//     date: 'Jan 20, 2025',
-//     location: 'Dire Dawa',
-//   ),
-// ];
-
-final List<Alert> mockAlerts = [
-  // 1. EMERGENCY: Heavy Rainfall (Full Detail Data Included)
-  Alert(
-    title: 'Heavy Rainfall Flood Warning — immediate Evacuation Required in Bahir Dar',
-    type: AlertType.emergency,
-    date: '1 day ago', // Note: Date here is relative for the list view
-    location: 'Bahir Dar',
-    
-    // DETAIL FIELDS
-    time: '10:00 AM',
-    status: 'Active',
-    details: 'Due to continuous heavy rainfall over the past 48 hours, severe flooding is expected...',
-    evacuationCenters: [
-      'Bahir Dar University Main Hall',
-      'Bahir Dar Stadium',
-    ],
-  ),
-
-  // 2. EMERGENCY: Flood warning (Simpler detail data)
-  Alert(
-    title: 'Flood warning in Addis Ababa — Evacuate low-lying areas immediately',
-    type: AlertType.emergency,      
-    date: 'Jan 21, 2025',
-    location: 'Addis Ababa',
-    
-    // DETAIL FIELDS
-    time: '12:00 PM',
-    status: 'Active',
-    details: 'Low-lying areas near the river are at high risk. Move to higher ground immediately.',
-    evacuationCenters: [], // Empty list if none are specified
-  ),
-
-  // 3. WEATHER: Flood warning (Simple/No Detail data needed for list)
-  Alert(
-    title: 'Flood warning in Addis Ababa — Evacuate low-lying areas immediately',
-    type: AlertType.weather,
-    date: 'Jan 21, 2025',
-    location: 'Addis Ababa',
-  ),
-
-  // 4. WEATHER: Flood warning (Simple/No Detail data needed for list)
-  Alert(
-    title: 'Flood warning in Addis Ababa — Evacuate low-lying areas immediately',
-    type: AlertType.weather,
-    date: 'Jan 21, 2025',
-    location: 'Addis Ababa',
-  ),
-
-  // 5. WEATHER: High wind advisory (Simple/No Detail data needed for list)
-  Alert(
-    title: 'High wind advisory in Dire Dawa. Secure outdoor items.',
-    type: AlertType.weather,
-    date: 'Jan 20, 2025',
-    location: 'Dire Dawa',
-    
-    // DETAIL FIELDS (Example of a weather alert having a different status)
-    status: 'Expired',
-  ),
-  
-  // (You can add more alerts here to reach the total count, following the pattern)
-];
-
-// --- The Main Page Widget ---
+// // --- The Main Page Widget ---
 
 class AlertsPage extends StatefulWidget {
   const AlertsPage({super.key});
@@ -191,9 +98,7 @@ class _AlertsPageState extends State<AlertsPage> {
       
       if (response.success && response.data != null) {
         // Parse the alerts from API response
-        final List<dynamic> alertsData = response.data is List 
-            ? response.data 
-            : (response.data['results'] ?? response.data['data'] ?? []);
+        final List<dynamic> alertsData = visibleContent(response.data);
         
         setState(() {
           _allAlertsList = alertsData.map((json) => _parseAlert(json)).toList();
@@ -205,9 +110,8 @@ class _AlertsPageState extends State<AlertsPage> {
           _hasAlertsError = true;
           _alertsErrorMessage = response.message;
           _isLoadingAlerts = false;
-          // Use mock data as fallback
-          _allAlertsList = mockAlerts;
-          _filteredAlertsList = mockAlerts;
+          _allAlertsList = [];
+          _filteredAlertsList = [];
         });
       }
     } catch (e) {
@@ -215,9 +119,8 @@ class _AlertsPageState extends State<AlertsPage> {
         _hasAlertsError = true;
         _alertsErrorMessage = 'Failed to load alerts: $e';
         _isLoadingAlerts = false;
-        // Use mock data as fallback
-        _allAlertsList = mockAlerts;
-        _filteredAlertsList = mockAlerts;
+        _allAlertsList = [];
+        _filteredAlertsList = [];
       });
     }
   }
@@ -246,57 +149,7 @@ class _AlertsPageState extends State<AlertsPage> {
     });
   }
 
-  Alert _parseAlert(dynamic json) {
-    // Parse alert type
-    AlertType alertType = AlertType.service;
-    final typeStr = (json['type'] ?? json['alert_type'] ?? 'service').toString().toLowerCase();
-    
-    if (typeStr == 'emergency') {
-      alertType = AlertType.emergency;
-    } else if (typeStr == 'weather') {
-      alertType = AlertType.weather;
-    } else if (typeStr == 'service') {
-      alertType = AlertType.service;
-    }
-
-    // Parse evacuation centers
-    List<String>? evacuationCenters;
-    if (json['evacuation_centers'] != null && json['evacuation_centers'] is List) {
-      evacuationCenters = List<String>.from(json['evacuation_centers']);
-    }
-
-    return Alert(
-      title: json['title'] ?? json['message'] ?? 'No title',
-      type: alertType,
-      date: _formatDate(json['date'] ?? json['created_at'] ?? json['published_at']),
-      location: json['location'] ?? json['region'] ?? 'Unknown',
-      time: json['time'],
-      status: json['status'] ?? 'Active',
-      details: json['details'] ?? json['description'] ?? json['message'],
-      evacuationCenters: evacuationCenters,
-    );
-  }
-
-  String _formatDate(dynamic dateTime) {
-    if (dateTime == null) return 'Recently';
-    
-    try {
-      final DateTime parsedDate = DateTime.parse(dateTime.toString());
-      final Duration difference = DateTime.now().difference(parsedDate);
-      
-      if (difference.inDays > 7) {
-        return '${difference.inDays} days ago';
-      } else if (difference.inDays > 0) {
-        return '${difference.inDays} day${difference.inDays > 1 ? 's' : ''} ago';
-      } else if (difference.inHours > 0) {
-        return '${difference.inHours} hour${difference.inHours > 1 ? 's' : ''} ago';
-      } else {
-        return 'Just now';
-      }
-    } catch (e) {
-      return dateTime.toString();
-    }
-  }
+  Alert _parseAlert(dynamic json) => alertFromJson(json);
 
   @override
   Widget build(BuildContext context) {
@@ -326,7 +179,7 @@ class _AlertsPageState extends State<AlertsPage> {
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
-                      'Using cached data: $_alertsErrorMessage',
+                      'Could not load alerts: $_alertsErrorMessage',
                       style: TextStyle(color: Colors.orange.shade900, fontSize: 12),
                     ),
                   ),
@@ -357,7 +210,7 @@ class _AlertsPageState extends State<AlertsPage> {
                   '${_filteredAlertsList.length} ${context.strings.results}',
                   style: TextStyle(
                     fontSize: 14,
-                    color: Colors.blue.shade700,
+                    color: BrandColors.primary,
                     fontWeight: FontWeight.w600,
                   ),
                 ),
@@ -418,7 +271,7 @@ class _AlertsPageState extends State<AlertsPage> {
                 icon: const Icon(Icons.refresh),
                 label: const Text('Retry'),
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: Colors.blue.shade700,
+                  backgroundColor: BrandColors.primary,
                   foregroundColor: Colors.white,
                 ),
               ),
@@ -530,9 +383,7 @@ class _AlertsPageState extends State<AlertsPage> {
       final response = await _apiService.getAlerts(title: title);
       
       if (response.success && response.data != null) {
-        final List<dynamic> alertsData = response.data is List 
-            ? response.data 
-            : (response.data['results'] ?? response.data['data'] ?? []);
+        final List<dynamic> alertsData = visibleContent(response.data);
         
         setState(() {
           _allAlertsList = alertsData.map((json) => _parseAlert(json)).toList();
@@ -594,12 +445,12 @@ class _AlertsPageState extends State<AlertsPage> {
                   ? Icon(iconData, size: 18, color: iconColor)
                   : null,
               selected: isSelected,
-              selectedColor: Colors.blue.shade700,
+              selectedColor: BrandColors.primary,
               backgroundColor: Colors.grey.shade100,
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(20),
                 side: BorderSide(
-                  color: isSelected ? Colors.blue.shade700 : Colors.grey.shade300,
+                  color: isSelected ? BrandColors.primary : Colors.grey.shade300,
                 ),
               ),
               onSelected: (bool selected) {
@@ -627,7 +478,7 @@ class AlertCard extends StatelessWidget {
       case AlertType.emergency:
         return Colors.red.shade400; 
       case AlertType.weather:
-        return Colors.blue.shade400; 
+        return BrandColors.primary; 
       case AlertType.service:
         return Colors.green.shade400; 
     }
@@ -638,7 +489,7 @@ class AlertCard extends StatelessWidget {
       case AlertType.emergency:
         return Colors.red.shade50; // Very light red/pink background
       case AlertType.weather:
-        return Colors.blue.shade50;  // Very light blue background
+        return BrandColors.light;  // Very light blue background
       case AlertType.service:
         return Colors.green.shade50; // Example
     }
@@ -719,11 +570,12 @@ class AlertCard extends StatelessWidget {
             children: [
               const Icon(Icons.calendar_today_outlined, size: 14, color: Colors.grey),
               const SizedBox(width: 4),
-              Text(alert.date, style: const TextStyle(fontSize: 12, color: Colors.grey)),
-              const Spacer(),
-              const Icon(Icons.location_on_outlined, size: 14, color: Colors.grey),
-              const SizedBox(width: 4),
-              Text(alert.location, style: const TextStyle(fontSize: 12, color: Colors.grey)),
+              Expanded(child: Text(alert.date, style: const TextStyle(fontSize: 12, color: Colors.grey))),
+              if (alert.location.isNotEmpty) ...[
+                const Icon(Icons.location_on_outlined, size: 14, color: Colors.grey),
+                const SizedBox(width: 4),
+                Flexible(child: Text(alert.location, style: const TextStyle(fontSize: 12, color: Colors.grey))),
+              ],
             ],
           ),
         ],
@@ -738,4 +590,32 @@ extension StringExtension on String {
   String capitalize() {
     return "${this[0].toUpperCase()}${substring(1)}";
   }
+}
+
+/// Builds an [Alert] from one backend content item. Shared by every page.
+Alert alertFromJson(dynamic json) {
+  final c = ContentJson(json);
+
+  AlertType type;
+  switch (c.alertType) {
+    case 'emergency':
+      type = AlertType.emergency;
+      break;
+    case 'weather':
+      type = AlertType.weather;
+      break;
+    default:
+      type = AlertType.service;
+  }
+
+  return Alert(
+    title: c.title,
+    type: type,
+    date: c.timeAgo,
+    location: c.location,
+    time: c.timeLabel,
+    status: c.status,
+    details: c.body.isEmpty ? null : c.body,
+    evacuationCenters: c.evacuationCenters.isEmpty ? null : c.evacuationCenters,
+  );
 }

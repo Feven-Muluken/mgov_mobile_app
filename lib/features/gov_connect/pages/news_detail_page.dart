@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:mgov_apps/core/theme/brand_colors.dart';
 import 'package:share_plus/share_plus.dart';
-import 'dart:convert';
-import 'package:mgov_apps/core/utils/local_storage_stub.dart';
+import 'package:mgov_apps/core/auth/user_session.dart';
+import 'package:mgov_apps/core/widgets/safe_network_image.dart';
 import 'package:mgov_apps/features/gov_connect/core/api_service.dart';
+import 'package:mgov_apps/features/gov_connect/models/content_parser.dart';
 import 'package:mgov_apps/features/gov_connect/pages/news_page.dart';
 
 // --- Mock Data Model ---
@@ -33,6 +35,7 @@ class _NewsDetailPageState extends State<NewsDetailPage> {
   
   // Bookmark state
   bool _isBookmarked = false;
+  bool _canBookmark = false; // false for guests
 
   @override
   void initState() {
@@ -41,60 +44,36 @@ class _NewsDetailPageState extends State<NewsDetailPage> {
     _loadBookmarkState();
   }
 
-  /// Load bookmark state from storage
+  /// Bookmarks exist only for signed-in users.
   Future<void> _loadBookmarkState() async {
-    try {
-      final bookmarksJson = await getFromLocalStorage('bookmarked_news');
-      if (bookmarksJson != null) {
-        final List<dynamic> bookmarks = jsonDecode(bookmarksJson);
-        setState(() {
-          _isBookmarked = bookmarks.contains(widget.article.title);
-        });
-      }
-    } catch (e) {
-      // Handle error silently
-    }
+    final loggedIn = await UserSession.isLoggedIn();
+    final saved = await UserBookmarks.read(UserBookmarks.news);
+    if (!mounted) return;
+    setState(() {
+      _canBookmark = loggedIn;
+      _isBookmarked = saved.contains(widget.article.title);
+    });
   }
 
-  /// Toggle bookmark state
+  /// Toggle the signed-in user's bookmark
   Future<void> _toggleBookmark() async {
     try {
-      final bookmarksJson = await getFromLocalStorage('bookmarked_news');
-      List<String> bookmarks = [];
-      
-      if (bookmarksJson != null) {
-        bookmarks = List<String>.from(jsonDecode(bookmarksJson));
-      }
-
+      final nowSaved = await UserBookmarks.toggle(UserBookmarks.news, widget.article.title);
+      if (!mounted) return;
       setState(() {
-        if (_isBookmarked) {
-          // Remove bookmark
-          bookmarks.remove(widget.article.title);
-          _isBookmarked = false;
-        } else {
-          // Add bookmark
-          bookmarks.add(widget.article.title);
-          _isBookmarked = true;
-        }
+        _canBookmark = nowSaved != null;
+        _isBookmarked = nowSaved ?? false;
       });
-
-      // Save updated bookmarks
-      await saveToLocalStorage('bookmarked_news', jsonEncode(bookmarks));
+      if (nowSaved == null) return;
 
       // Show feedback message
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              _isBookmarked 
-                  ? 'News article bookmarked' 
-                  : 'Bookmark removed',
-            ),
-            duration: const Duration(seconds: 2),
-            backgroundColor: _isBookmarked ? Colors.green : Colors.grey,
-          ),
-        );
-      }
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(nowSaved ? 'News article bookmarked' : 'Bookmark removed'),
+          duration: const Duration(seconds: 2),
+          backgroundColor: nowSaved ? Colors.green : Colors.grey,
+        ),
+      );
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -169,9 +148,7 @@ class _NewsDetailPageState extends State<NewsDetailPage> {
       
       if (response.success && response.data != null) {
         // Parse the news from API response
-        final List<dynamic> newsData = response.data is List 
-            ? response.data 
-            : (response.data['results'] ?? response.data['data'] ?? []);
+        final List<dynamic> newsData = visibleContent(response.data);
         
         setState(() {
           _allNewsList = newsData.map((json) => _parseNews(json)).toList();
@@ -213,65 +190,8 @@ class _NewsDetailPageState extends State<NewsDetailPage> {
     });
   }
 
-  NewsArticle _parseNews(dynamic json) {
-    // Parse image URLs
-    List<String> imageUrls = [];
-    if (json['image'] != null) {
-      if (json['image'] is List) {
-        imageUrls = List<String>.from(json['image']);
-      } else if (json['image'] is String) {
-        imageUrls = [json['image']];
-      }
-    } else if (json['featured_images'] != null) {
-      if (json['featured_images'] is List) {
-        imageUrls = List<String>.from(json['featured_images']);
-      } else if (json['featured_image'] is String) {
-        imageUrls = [json['featured_images']];
-      }
-    } else if (json['images'] != null && json['images'] is List) {
-      imageUrls = List<String>.from(json['images']);
-    }
-    
-    // Default image if none provided
-    if (imageUrls.isEmpty) {
-      imageUrls = ['https://picsum.photos/600/400'];
-    }
+  NewsArticle _parseNews(dynamic json) => newsFromJson(json);
 
-    return NewsArticle(
-      title: json['title'] ?? 'No title',
-      category: json['category'] ?? 'General',
-      snippet: json['description'] ?? json['snippet'] ?? json['excerpt'] ?? '',
-      timeAgo: _formatTimeAgo(json['created_at'] ?? json['published_at']),
-      imageUrls: imageUrls,
-      date: json['date'],
-      time: json['time'],
-      headline: json['headline'],
-      articleBody: json['body'] ?? json['content'] ?? json['article_body'],
-    );
-  }
-
-  String _formatTimeAgo(dynamic dateTime) {
-    if (dateTime == null) return 'Recently';
-    
-    try {
-      final DateTime parsedDate = DateTime.parse(dateTime.toString());
-      final Duration difference = DateTime.now().difference(parsedDate);
-      
-      if (difference.inDays > 7) {
-        return '${difference.inDays} days ago';
-      } else if (difference.inDays > 0) {
-        return '${difference.inDays} day${difference.inDays > 1 ? 's' : ''} ago';
-      } else if (difference.inHours > 0) {
-        return '${difference.inHours} hour${difference.inHours > 1 ? 's' : ''} ago';
-      } else if (difference.inMinutes > 0) {
-        return '${difference.inMinutes} minute${difference.inMinutes > 1 ? 's' : ''} ago';
-      } else {
-        return 'Just now';
-      }
-    } catch (e) {
-      return 'Recently';
-    }
-  }  
   int _currentPage = 0;
 
   @override
@@ -335,11 +255,15 @@ class _NewsDetailPageState extends State<NewsDetailPage> {
                         ),
                       ),
                       const SizedBox(width: 8),
-                      Text(
-                        '${widget.article.date}, ${widget.article.time}',
-                        style: const TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w600,
+                      Flexible(
+                        child: Text(
+                          widget.article.time == null
+                              ? widget.article.timeAgo
+                              : '${widget.article.timeAgo}, ${widget.article.time}',
+                          style: const TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
                       ),
                     ],
@@ -423,13 +347,14 @@ class _NewsDetailPageState extends State<NewsDetailPage> {
       title: const Text('News', style: TextStyle(color: Colors.black)),
       centerTitle: false,
       actions: [
-        IconButton(
-          icon: Icon(
-            _isBookmarked ? Icons.bookmark : Icons.bookmark_border,
-            color: _isBookmarked ? Colors.blue.shade700 : Colors.grey,
+        if (_canBookmark)
+          IconButton(
+            icon: Icon(
+              _isBookmarked ? Icons.bookmark : Icons.bookmark_border,
+              color: _isBookmarked ? BrandColors.primary : Colors.grey,
+            ),
+            onPressed: _toggleBookmark,
           ),
-          onPressed: _toggleBookmark,
-        ),
         IconButton(
           icon: const Icon(Icons.share, color: Colors.grey),
           onPressed: () => _shareNewsArticle(context),
@@ -454,10 +379,10 @@ class _NewsDetailPageState extends State<NewsDetailPage> {
               });
             },
             itemBuilder: (context, index) {
-              return Image.network(
-                widget.article.imageUrls[index],
+              return SafeNetworkImage(
+                url: widget.article.imageUrls[index],
+                height: 250,
                 fit: BoxFit.cover,
-                // Add a placeholder/error builder for real-world usage
               );
             },
           ),
@@ -504,7 +429,7 @@ class _NewsDetailPageState extends State<NewsDetailPage> {
                 margin: const EdgeInsets.symmetric(horizontal: 4.0),
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
-                  color: _currentPage == index ? Colors.blue : Colors.white54,
+                  color: _currentPage == index ? BrandColors.primary : Colors.white54,
                 ),
               ),
             ),
@@ -621,9 +546,8 @@ class NewsCard extends StatelessWidget {
             width: double.infinity,    
             child:ClipRRect(
               borderRadius: BorderRadius.circular(8.0),
-              child: Image.network(
-                news.imageUrls.first,
-                 //width: 400,
+              child: SafeNetworkImage(
+                url: news.imageUrls.isNotEmpty ? news.imageUrls.first : null,
                  height: 90,
                 fit: BoxFit.cover,
               ),
@@ -671,8 +595,7 @@ class NewsCard extends StatelessWidget {
             children: [
               const Icon(Icons.calendar_today_outlined, size: 14, color: Colors.grey),
               const SizedBox(width: 4),
-              Text(news.timeAgo, style: const TextStyle(fontSize: 12, color: Colors.black54)),
-              const Spacer(),
+              Expanded(child: Text(news.timeAgo, style: const TextStyle(fontSize: 12, color: Colors.black54))),
               
               //const SizedBox(width: 4),
               Text(news.category, style: const TextStyle(fontSize: 12, color: Colors.black, fontWeight: FontWeight.bold)),

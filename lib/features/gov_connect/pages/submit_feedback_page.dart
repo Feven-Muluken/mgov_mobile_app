@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:mgov_apps/core/theme/brand_colors.dart';
 import 'package:mgov_apps/core/utils/local_storage_stub.dart';
 import '../core/api_service.dart';
 
@@ -261,7 +262,7 @@ class _SubmitFeedbackPageState extends State<SubmitFeedbackPage> {
                 ElevatedButton(
                   onPressed: _isSubmitting ? null : _submitFeedback,
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: _isSubmitting ? Colors.grey : Colors.blue.shade700,
+                    backgroundColor: _isSubmitting ? Colors.grey : BrandColors.primary,
                     foregroundColor: Colors.white,
                     padding: const EdgeInsets.symmetric(vertical: 14),
                     shape: RoundedRectangleBorder(
@@ -316,7 +317,7 @@ class _SubmitFeedbackPageState extends State<SubmitFeedbackPage> {
               _isAnonymous = value;
             });
           },
-          activeColor: Colors.blue.shade700,
+          activeColor: BrandColors.primary,
         ),
       ],
     );
@@ -452,11 +453,11 @@ class _SubmitFeedbackPageState extends State<SubmitFeedbackPage> {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      const Icon(Icons.insert_drive_file, size: 20, color: Colors.blue),
+                      const Icon(Icons.insert_drive_file, size: 20, color: BrandColors.primary),
                       const SizedBox(width: 8),
                       Text(
                         _attachedFileName!,
-                        style: TextStyle(color: Colors.blue.shade700, fontWeight: FontWeight.w500),
+                        style: TextStyle(color: BrandColors.primary, fontWeight: FontWeight.w500),
                       ),
                     ],
                   )

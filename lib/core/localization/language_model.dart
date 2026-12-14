@@ -126,7 +126,8 @@ abstract class LanguageStrings {
   String get lookingForEmergencyContacts;
   String get emergencyContactsList;
   String get newAlertMessage;
-  String get postedDaysAgo;
+  /// [span] is a count and unit such as "3 hours"; null means under a minute.
+  String postedTime(String? span);
 
   // Alerts Page
   String get alerts;
@@ -261,6 +262,61 @@ abstract class LanguageStrings {
   String get no;
 
   // Dialogs
+  String get authFixFields;
+  String get authEmailRequired;
+  String get authUserNameRequired;
+  String get authUserNameNoSpaces;
+  String get authUserNameCharacters;
+  String get authPhoneInvalid;
+  String get authPasswordLength;
+  String get authPasswordUppercase;
+  String get authPasswordLowercase;
+  String get authPasswordDigit;
+  String get authPasswordSpecial;
+  String get authConfirmRequired;
+  String get authPasswordsDoNotMatch;
+  String get authRepeatPassword;
+  String get authNewPassword;
+  String get authConfirmNewPassword;
+  String get authForgetTitle;
+  String get authEnterPhone;
+  String get authEnterNewPassword;
+  String get authSendCode;
+  String get authConfirm;
+  String get authHaveAccount;
+  String get authWrongCredentials;
+  String get authNoConnection;
+  String get authTimeout;
+  String get authNotAvailable;
+  String get authTooManyAttempts;
+  String get authServerError;
+  String get authSomethingWrong;
+  String get authCodeIncomplete;
+  String get authCodeSent;
+  String get authCancel;
+  String get authNotActiveYet;
+  String get authAccountNotActive;
+  String get authAccountDeactivated;
+  String get authVerifyPhoneTitle;
+  String get authVerifyPhoneBody;
+  String get authNotNow;
+  String get authVerifyMyPhone;
+  String get authVerifyLinkTitle;
+  String get authVerifyLinkIntro;
+  String get authVerifyLinkInvalid;
+  String get authActivate;
+  String get authEnterYourPassword;
+  String get authAccountActive;
+  String get authActivateFailed;
+  String get authBackToSignIn;
+  String get authIncorrectPassword;
+  String get authLinkExpired;
+  String get authCodeCouldNotSend;
+  String get authNotActiveLinkSent;
+  String get authNotActiveNoLink;
+  String get authResend;
+  String authResendIn(int seconds);
+
   String get success;
   String get error;
   String get warning;
@@ -512,7 +568,7 @@ class EnglishStrings extends LanguageStrings {
   String get mygovConnect => 'MYGOV CONNECT';
 
   @override
-  String get searchMygovConnect => 'Search MyGov Connect';
+  String get searchMygovConnect => 'Search news and alerts';
 
   @override
   String get viewAll => 'View All';
@@ -524,7 +580,7 @@ class EnglishStrings extends LanguageStrings {
   String get browseMoreNews => 'Browse More News';
 
   @override
-  String get browseAllNews => 'Browse All News';
+  String get browseAllNews => 'Browse More';
 
   @override
   String get lookingForEmergencyContacts => 'Looking For\nEmergency Contacts ?';
@@ -536,7 +592,7 @@ class EnglishStrings extends LanguageStrings {
   String get newAlertMessage => 'New Alert: There is a new alert in your area, click here to view details.';
 
   @override
-  String get postedDaysAgo => 'Posted 1 day ago';
+  String postedTime(String? span) => span == null ? 'Posted just now' : 'Posted $span ago';
 
   @override
   String get recipientName => 'Recipient Name';
@@ -609,6 +665,168 @@ class EnglishStrings extends LanguageStrings {
 
   @override
   String get no => 'No';
+
+  @override
+  String get authFixFields => 'Please correct the highlighted fields.';
+
+  @override
+  String get authEmailRequired => 'Email is required';
+
+  @override
+  String get authUserNameRequired => 'User name is required';
+
+  @override
+  String get authUserNameNoSpaces => 'User name cannot contain spaces';
+
+  @override
+  String get authUserNameCharacters => 'Use only letters, numbers and @ . + - _';
+
+  @override
+  String get authPhoneInvalid => 'Enter a valid phone number, e.g. 0912345678';
+
+  @override
+  String get authPasswordLength => 'Password must be at least 8 characters';
+
+  @override
+  String get authPasswordUppercase => 'Add at least one capital letter';
+
+  @override
+  String get authPasswordLowercase => 'Add at least one small letter';
+
+  @override
+  String get authPasswordDigit => 'Add at least one number';
+
+  @override
+  String get authPasswordSpecial => 'Add at least one symbol, e.g. ! @ #';
+
+  @override
+  String get authConfirmRequired => 'Please repeat the password';
+
+  @override
+  String get authPasswordsDoNotMatch => 'Passwords do not match';
+
+  @override
+  String get authRepeatPassword => 'Repeat Password';
+
+  @override
+  String get authNewPassword => 'New Password';
+
+  @override
+  String get authConfirmNewPassword => 'Confirm New Password';
+
+  @override
+  String get authForgetTitle => 'Forget Password';
+
+  @override
+  String get authEnterPhone => 'Please Enter Your Phone Number';
+
+  @override
+  String get authEnterNewPassword => 'Please Enter Your New Password';
+
+  @override
+  String get authSendCode => 'Send an OTP';
+
+  @override
+  String get authConfirm => 'Confirm Submission';
+
+  @override
+  String get authHaveAccount => 'Have an account?';
+
+  @override
+  String get authWrongCredentials => 'Incorrect user name or password.';
+
+  @override
+  String get authNoConnection => 'No connection to the server. Check your internet and try again.';
+
+  @override
+  String get authTimeout => 'The server took too long to respond. Please try again.';
+
+  @override
+  String get authNotAvailable => 'This service is not available yet. Please contact support.';
+
+  @override
+  String get authTooManyAttempts => 'Too many attempts. Please wait and try again.';
+
+  @override
+  String get authServerError => 'Something went wrong on the server. Please try again later.';
+
+  @override
+  String get authSomethingWrong => 'Something went wrong. Please try again.';
+
+  @override
+  String get authNotActiveYet => 'Account not active yet. Enter the code sent to your phone to activate it.';
+
+  @override
+  String get authAccountNotActive => 'Your account is not active. Verify your phone number to activate it.';
+
+  @override
+  String get authAccountDeactivated => 'Your account is not active. Please contact support.';
+
+  @override
+  String get authVerifyPhoneTitle => 'Account not active';
+
+  @override
+  String get authVerifyPhoneBody => 'Verify your phone number to activate it. A new code will be sent by SMS.';
+
+  @override
+  String get authNotNow => 'Not now';
+
+  @override
+  String get authVerifyMyPhone => 'Verify my phone';
+
+  @override
+  String get authVerifyLinkTitle => 'Verify your phone';
+
+  @override
+  String get authVerifyLinkIntro => 'If you created this account, enter your password to activate it.\nIf it was not you, ignore the message.';
+
+  @override
+  String get authVerifyLinkInvalid => 'This link is not valid. Sign in and choose "Verify my phone".';
+
+  @override
+  String get authActivate => 'Activate account';
+
+  @override
+  String get authEnterYourPassword => 'Enter your password';
+
+  @override
+  String get authAccountActive => 'Your account is active.';
+
+  @override
+  String get authActivateFailed => 'Could not verify. Please try again.';
+
+  @override
+  String get authBackToSignIn => 'Back to sign in';
+
+  @override
+  String get authIncorrectPassword => 'Incorrect password.';
+
+  @override
+  String get authLinkExpired => 'This link is invalid or has expired.';
+
+  @override
+  String get authCodeCouldNotSend => 'The code could not be sent. Please try again later.';
+
+  @override
+  String get authNotActiveLinkSent => 'Account not active yet. A link to verify your phone was sent by SMS. If it is you, open it and enter your password.';
+
+  @override
+  String get authNotActiveNoLink => 'Account not active yet. Sign in and choose "Verify my phone" to activate it.';
+
+  @override
+  String get authCodeIncomplete => 'Enter all 6 digits';
+
+  @override
+  String get authCodeSent => 'A new code was sent.';
+
+  @override
+  String get authCancel => 'Cancel';
+
+  @override
+  String get authResend => 'Resend code';
+
+  @override
+  String authResendIn(int seconds) => 'Resend in ${seconds}s';
 
   @override
   String get success => 'Success!';
@@ -1164,7 +1382,7 @@ class AmharicStrings extends LanguageStrings {
   String get mygovConnect => 'የእኔ መንግስት ግንኙነት';
 
   @override
-  String get searchMygovConnect => 'የእኔ መንግስት ግንኙነትን ይፈልጉ';
+  String get searchMygovConnect => 'ዜና እና ማንቂያዎችን ይፈልጉ';
 
   @override
   String get viewAll => 'ሁሉንም ይመልከቱ';
@@ -1176,7 +1394,7 @@ class AmharicStrings extends LanguageStrings {
   String get browseMoreNews => 'ተጨማሪ ዜናዎችን ያስሱ';
 
   @override
-  String get browseAllNews => 'ሁሉንም ዜናዎች ያስሱ';
+  String get browseAllNews => 'ተጨማሪ ያስሱ';
 
   @override
   String get lookingForEmergencyContacts => 'የአደጋ ጊዜ ዕውቂያዎችን\nይፈልጋሉ?';
@@ -1188,7 +1406,20 @@ class AmharicStrings extends LanguageStrings {
   String get newAlertMessage => 'አዲስ ማንቂያ፡ በአካባቢዎ አዲስ ማንቂያ አለ፣ ዝርዝሮችን ለማየት እዚህ ጠቅ ያድርጉ።';
 
   @override
-  String get postedDaysAgo => 'ከ1 ቀን በፊት ተለጥፏል';
+  String postedTime(String? span) {
+    if (span == null) return 'አሁን ተለጥፏል';
+    const units = {
+      'minute': 'ደቂቃ',
+      'hour': 'ሰዓት',
+      'day': 'ቀን',
+      'week': 'ሳምንት',
+      'month': 'ወር',
+      'year': 'ዓመት',
+    };
+    final parts = span.split(' ');
+    final unit = parts.last.replaceAll(RegExp(r's$'), '');
+    return 'ከ${parts.first} ${units[unit] ?? unit} በፊት ተለጥፏል';
+  }
 
   @override
   String get recipientName => 'የተቀባይ ስም';
@@ -1261,6 +1492,168 @@ class AmharicStrings extends LanguageStrings {
 
   @override
   String get no => 'አይ';
+
+  @override
+  String get authFixFields => 'እባክዎ የተመለከቱትን ቦታዎች ያስተካክሉ።';
+
+  @override
+  String get authEmailRequired => 'ኢሜል ያስፈልጋል';
+
+  @override
+  String get authUserNameRequired => 'የተጠቃሚ ስም ያስፈልጋል';
+
+  @override
+  String get authUserNameNoSpaces => 'የተጠቃሚ ስም ክፍተት ሊኖረው አይችልም';
+
+  @override
+  String get authUserNameCharacters => 'ፊደሎች፣ ቁጥሮች እና @ . + - _ ብቻ ይጠቀሙ';
+
+  @override
+  String get authPhoneInvalid => 'ትክክለኛ ስልክ ቁጥር ያስገቡ፣ ለምሳሌ 0912345678';
+
+  @override
+  String get authPasswordLength => 'የይለፍ ቃል ቢያንስ 8 ቁምፊዎች መሆን አለበት';
+
+  @override
+  String get authPasswordUppercase => 'ቢያንስ አንድ ትልቅ ፊደል ያክሉ';
+
+  @override
+  String get authPasswordLowercase => 'ቢያንስ አንድ ትንሽ ፊደል ያክሉ';
+
+  @override
+  String get authPasswordDigit => 'ቢያንስ አንድ ቁጥር ያክሉ';
+
+  @override
+  String get authPasswordSpecial => 'ቢያንስ አንድ ምልክት ያክሉ፣ ለምሳሌ ! @ #';
+
+  @override
+  String get authConfirmRequired => 'እባክዎ የይለፍ ቃሉን ይድገሙ';
+
+  @override
+  String get authPasswordsDoNotMatch => 'የይለፍ ቃሎቹ አይዛመዱም';
+
+  @override
+  String get authRepeatPassword => 'የይለፍ ቃል ይድገሙ';
+
+  @override
+  String get authNewPassword => 'አዲስ የይለፍ ቃል';
+
+  @override
+  String get authConfirmNewPassword => 'አዲሱን የይለፍ ቃል ያረጋግጡ';
+
+  @override
+  String get authForgetTitle => 'የይለፍ ቃል ረሱ';
+
+  @override
+  String get authEnterPhone => 'እባክዎ ስልክ ቁጥርዎን ያስገቡ';
+
+  @override
+  String get authEnterNewPassword => 'እባክዎ አዲስ የይለፍ ቃል ያስገቡ';
+
+  @override
+  String get authSendCode => 'ኮድ ላክ';
+
+  @override
+  String get authConfirm => 'አረጋግጥ';
+
+  @override
+  String get authHaveAccount => 'መለያ አለዎት?';
+
+  @override
+  String get authWrongCredentials => 'የተጠቃሚ ስም ወይም የይለፍ ቃል ትክክል አይደለም።';
+
+  @override
+  String get authNoConnection => 'ከአገልጋዩ ጋር መገናኘት አልተቻለም። ኢንተርኔትዎን አረጋግጠው እንደገና ይሞክሩ።';
+
+  @override
+  String get authTimeout => 'አገልጋዩ ምላሽ ለመስጠት ዘግይቷል። እባክዎ እንደገና ይሞክሩ።';
+
+  @override
+  String get authNotAvailable => 'ይህ አገልግሎት ገና አልተዘጋጀም። እባክዎ ድጋፍ ሰጪን ያነጋግሩ።';
+
+  @override
+  String get authTooManyAttempts => 'ብዙ ሙከራዎች ተደርገዋል። ትንሽ ቆይተው ይሞክሩ።';
+
+  @override
+  String get authServerError => 'በአገልጋዩ ላይ ችግር ተፈጥሯል። ቆይተው ይሞክሩ።';
+
+  @override
+  String get authSomethingWrong => 'ችግር ተፈጥሯል። እባክዎ እንደገና ይሞክሩ።';
+
+  @override
+  String get authNotActiveYet => 'መለያዎ ገና አልነቃም። ለማንቃት ወደ ስልክዎ የተላከውን ኮድ ያስገቡ።';
+
+  @override
+  String get authAccountNotActive => 'መለያዎ አልነቃም። ለማንቃት ስልክ ቁጥርዎን ያረጋግጡ።';
+
+  @override
+  String get authAccountDeactivated => 'መለያዎ አልነቃም። እባክዎ ድጋፍ ሰጪን ያነጋግሩ።';
+
+  @override
+  String get authVerifyPhoneTitle => 'መለያው አልነቃም';
+
+  @override
+  String get authVerifyPhoneBody => 'ለማንቃት ስልክ ቁጥርዎን ያረጋግጡ። አዲስ ኮድ በኤስኤምኤስ ይላክልዎታል።';
+
+  @override
+  String get authNotNow => 'አሁን አይደለም';
+
+  @override
+  String get authVerifyMyPhone => 'ስልኬን አረጋግጥ';
+
+  @override
+  String get authVerifyLinkTitle => 'ስልክዎን ያረጋግጡ';
+
+  @override
+  String get authVerifyLinkIntro => 'ይህን መለያ እርስዎ ከፈጠሩ፣ ለማንቃት የይለፍ ቃልዎን ያስገቡ።\nእርስዎ ካልሆኑ መልዕክቱን ችላ ይበሉ።';
+
+  @override
+  String get authVerifyLinkInvalid => 'ይህ ሊንክ ትክክል አይደለም። ገብተው "ስልኬን አረጋግጥ" የሚለውን ይምረጡ።';
+
+  @override
+  String get authActivate => 'መለያውን አንቃ';
+
+  @override
+  String get authEnterYourPassword => 'የይለፍ ቃልዎን ያስገቡ';
+
+  @override
+  String get authAccountActive => 'መለያዎ ነቅቷል።';
+
+  @override
+  String get authActivateFailed => 'ማረጋገጥ አልተቻለም። እባክዎ እንደገና ይሞክሩ።';
+
+  @override
+  String get authBackToSignIn => 'ወደ መግቢያ ተመለስ';
+
+  @override
+  String get authIncorrectPassword => 'የይለፍ ቃሉ ትክክል አይደለም።';
+
+  @override
+  String get authLinkExpired => 'ይህ ሊንክ ትክክል አይደለም ወይም ጊዜው አልፎበታል።';
+
+  @override
+  String get authCodeCouldNotSend => 'ኮዱን መላክ አልተቻለም። እባክዎ ቆይተው ይሞክሩ።';
+
+  @override
+  String get authNotActiveLinkSent => 'መለያዎ ገና አልነቃም። ስልክዎን ለማረጋገጥ የሚያስችል ሊንክ በኤስኤምኤስ ተልኳል። እርስዎ ከሆኑ ከፍተው የይለፍ ቃልዎን ያስገቡ።';
+
+  @override
+  String get authNotActiveNoLink => 'መለያዎ ገና አልነቃም። ገብተው "ስልኬን አረጋግጥ" የሚለውን በመምረጥ ያንቁት።';
+
+  @override
+  String get authCodeIncomplete => 'ሁሉንም 6 አሃዞች ያስገቡ';
+
+  @override
+  String get authCodeSent => 'አዲስ ኮድ ተልኳል።';
+
+  @override
+  String get authCancel => 'ሰርዝ';
+
+  @override
+  String get authResend => 'ኮድ እንደገና ላክ';
+
+  @override
+  String authResendIn(int seconds) => 'ከ${seconds} ሰከንድ በኋላ ላክ';
 
   @override
   String get success => 'ተሳክቷል!';

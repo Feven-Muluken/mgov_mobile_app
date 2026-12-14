@@ -5,8 +5,8 @@
 class ApiConstants {
   // Base URLs
   // Use 127.0.0.1 for localhost testing
-  //static const String baseUrl = 'http://10.0.2.2:8000';
-  static const String baseUrl = 'http://196.189.50.53:8000';
+  static const String baseUrl = 'http://192.168.100.141:8000';
+  // static const String baseUrl = 'http://196.189.50.53:8000';
   static const String apiPath = '/api';
   
   // Full API Base URL
@@ -17,8 +17,11 @@ class ApiConstants {
   static const String registerEndpoint = '/users/register/';
   static const String verifyOtpEndpoint = '/users/verify-otp/';
   static const String resendOtpEndpoint = '/users/resend-otp/';
+  static const String activateConfirmEndpoint = '/users/activate/confirm/';
+  static const String activateResendEndpoint = '/users/activate/resend/';
+  static const String activateSendLinkEndpoint = '/users/activate/send-link/';
   static const String logoutEndpoint = '/auth/logout/';
-  static const String refreshTokenEndpoint = '/auth/refresh/';
+  static const String refreshTokenEndpoint = '/auth/token/refresh/';
   static const String forgetPasswordEndpoint= '/users/forgot-password/request/';
   static const String resetPasswordEndpoint = '/users/forgot-password/reset/';
 

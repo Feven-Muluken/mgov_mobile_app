@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:mgov_apps/core/theme/brand_colors.dart';
+import 'package:mgov_apps/core/widgets/safe_network_image.dart';
 import 'package:mgov_apps/features/gov_connect/core/api_service.dart';
+import 'package:mgov_apps/features/gov_connect/models/content_parser.dart';
 import 'package:mgov_apps/core/localization/language_provider.dart';
 import 'package:mgov_apps/features/gov_connect/pages/filter_search_modal.dart';
 import 'package:mgov_apps/features/gov_connect/pages/news_detail_page.dart';
@@ -125,9 +128,7 @@ class _NewsPageState extends State<NewsPage> {
       
       if (response.success && response.data != null) {
         // Parse the news from API response
-        final List<dynamic> newsData = response.data is List 
-            ? response.data 
-            : (response.data['results'] ?? response.data['data'] ?? []);
+        final List<dynamic> newsData = visibleContent(response.data);
         
         setState(() {
           _allNewsList = newsData.map((json) => _parseNews(json)).toList();
@@ -169,65 +170,7 @@ class _NewsPageState extends State<NewsPage> {
     });
   }
 
-  NewsArticle _parseNews(dynamic json) {
-    // Parse image URLs
-    List<String> imageUrls = [];
-    if (json['image'] != null) {
-      if (json['image'] is List) {
-        imageUrls = List<String>.from(json['image']);
-      } else if (json['image'] is String) {
-        imageUrls = [json['image']];
-      }
-    } else if (json['featured_images'] != null) {
-      if (json['featured_images'] is List) {
-        imageUrls = List<String>.from(json['featured_images']);
-      } else if (json['featured_images'] is String) {
-        imageUrls = [json['featured_images']];
-      }
-    } else if (json['images'] != null && json['images'] is List) {
-      imageUrls = List<String>.from(json['images']);
-    }
-    
-    // Default image if none provided
-    if (imageUrls.isEmpty) {
-      imageUrls = ['https://picsum.photos/600/400'];
-    }
-
-    return NewsArticle(
-      title: json['title'] ?? 'No title',
-      category: json['category'] ?? 'General',
-      snippet: json['description'] ?? json['snippet'] ?? json['excerpt'] ?? '',
-      timeAgo: _formatTimeAgo(json['created_at'] ?? json['published_at']),
-      imageUrls: imageUrls,
-      date: json['date'],
-      time: json['time'],
-      headline: json['headline'],
-      articleBody: json['body'] ?? json['content'] ?? json['article_body'],
-    );
-  }
-
-  String _formatTimeAgo(dynamic dateTime) {
-    if (dateTime == null) return 'Recently';
-    
-    try {
-      final DateTime parsedDate = DateTime.parse(dateTime.toString());
-      final Duration difference = DateTime.now().difference(parsedDate);
-      
-      if (difference.inDays > 7) {
-        return '${difference.inDays} days ago';
-      } else if (difference.inDays > 0) {
-        return '${difference.inDays} day${difference.inDays > 1 ? 's' : ''} ago';
-      } else if (difference.inHours > 0) {
-        return '${difference.inHours} hour${difference.inHours > 1 ? 's' : ''} ago';
-      } else if (difference.inMinutes > 0) {
-        return '${difference.inMinutes} minute${difference.inMinutes > 1 ? 's' : ''} ago';
-      } else {
-        return 'Just now';
-      }
-    } catch (e) {
-      return 'Recently';
-    }
-  }  
+  NewsArticle _parseNews(dynamic json) => newsFromJson(json);
 
   @override
   Widget build(BuildContext context) {
@@ -288,7 +231,7 @@ class _NewsPageState extends State<NewsPage> {
                   '${_filteredNewsList.length} ${context.strings.results}',
                   style: TextStyle(
                     fontSize: 14,
-                    color: Colors.blue.shade700,
+                    color: BrandColors.primary,
                     fontWeight: FontWeight.w600,
                   ),
                 ),
@@ -349,7 +292,7 @@ class _NewsPageState extends State<NewsPage> {
                 icon: const Icon(Icons.refresh),
                 label: const Text('Retry'),
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: Colors.blue.shade700,
+                  backgroundColor: BrandColors.primary,
                   foregroundColor: Colors.white,
                 ),
               ),
@@ -461,9 +404,7 @@ class _NewsPageState extends State<NewsPage> {
       final response = await _apiService.getNews(title: title);
       
       if (response.success && response.data != null) {
-        final List<dynamic> newsData = response.data is List 
-            ? response.data 
-            : (response.data['results'] ?? response.data['data'] ?? []);
+        final List<dynamic> newsData = visibleContent(response.data);
         
         setState(() {
           _allNewsList = newsData.map((json) => _parseNews(json)).toList();
@@ -493,14 +434,16 @@ class _NewsPageState extends State<NewsPage> {
   // --- Filter Chips Widget ---
   Widget _buildFilterChips() {
     final strings = context.strings;
-    final filterData = [
+    // "All" plus whatever categories the backend actually has (no fixed list).
+    final categories = _allNewsList
+        .map((n) => n.category.trim())
+        .where((c) => c.isNotEmpty)
+        .toSet()
+        .toList()
+      ..sort();
+    final filterData = <Map<String, String>>[
       {'key': 'All', 'label': strings.all},
-      {'key': 'Health', 'label': strings.health},
-      {'key': 'Community', 'label': strings.community},
-      {'key': 'Technology', 'label': strings.technology},
-      {'key': 'Governance', 'label': strings.governance},
-      {'key': 'Jobs', 'label': strings.jobs},
-      {'key': 'Public Health', 'label': strings.publicHealth},
+      ...categories.map((c) => {'key': c, 'label': c}),
     ];
 
     return SingleChildScrollView(
@@ -508,8 +451,8 @@ class _NewsPageState extends State<NewsPage> {
       padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 8.0),
       child: Row(
         children: filterData.map((filterItem) {
-          final filterKey = filterItem['key'] as String;
-          final filterLabel = filterItem['label'] as String;
+          final filterKey = filterItem['key']!;
+          final filterLabel = filterItem['label']!;
           final isSelected = _selectedFilter == filterKey;
 
           return Padding(
@@ -524,12 +467,12 @@ class _NewsPageState extends State<NewsPage> {
               ),
               
               selected: isSelected,
-              selectedColor: Colors.blue.shade700,
+              selectedColor: BrandColors.primary,
               backgroundColor: Colors.grey.shade100,
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(20),
                 side: BorderSide(
-                  color: isSelected ? Colors.blue.shade700 : Colors.grey.shade300,
+                  color: isSelected ? BrandColors.primary : Colors.grey.shade300,
                 ),
               ),
               onSelected: (bool selected) {
@@ -626,10 +569,8 @@ class NewsCard extends StatelessWidget {
             children: [
             ClipRRect(
               borderRadius: BorderRadius.circular(8.0),
-              child: Image.network(
-                 news.imageUrls.first,
-                //  width: 120,
-                //  height: 90,
+              child: SafeNetworkImage(
+                 url: news.imageUrls.isNotEmpty ? news.imageUrls.first : null,
                  fit: BoxFit.cover,
               ),
             ),
@@ -671,8 +612,7 @@ class NewsCard extends StatelessWidget {
             children: [
               const Icon(Icons.calendar_today_outlined, size: 14, color: Colors.grey),
               const SizedBox(width: 4),
-              Text(news.timeAgo, style: const TextStyle(fontSize: 12, color: Colors.black54)),
-              const Spacer(),
+              Expanded(child: Text(news.timeAgo, style: const TextStyle(fontSize: 12, color: Colors.black54))),
               
               const SizedBox(width: 4),
               Text(news.category, style: const TextStyle(fontSize: 12, color: Colors.black, fontWeight: FontWeight.bold)),
@@ -690,4 +630,20 @@ extension StringExtension on String {
   String capitalize() {
     return "${this[0].toUpperCase()}${substring(1)}";
   }
+}
+
+/// Builds a [NewsArticle] from one backend content item. Shared by every page.
+NewsArticle newsFromJson(dynamic json) {
+  final c = ContentJson(json);
+  return NewsArticle(
+    title: c.title,
+    category: c.category,
+    snippet: c.summary,
+    timeAgo: c.timeAgo,
+    imageUrls: c.images,
+    date: c.dateLabel,
+    time: c.timeLabel,
+    headline: c.headline,
+    articleBody: c.body.isEmpty ? null : c.body,
+  );
 }

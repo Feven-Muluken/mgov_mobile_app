@@ -17,6 +17,9 @@ class ApiService {
     final headers = {
       'Content-Type': 'application/json',
       'Accept': 'application/json',
+      // Tells the backend which app is asking, so it sends this app's names
+      // (News, Alert, Headline...) and other apps keep theirs.
+      'X-App-Name': 'my_gov_connect',
     };
     
     if (token != null) {
@@ -110,12 +113,15 @@ class ApiService {
   Future<ApiResponse> delete(
     String endpoint, {
     String? token,
+    Map<String, dynamic>? body,
   }) async {
     try {
       final url = Uri.parse(ApiConstants.buildUrl(endpoint));
 
       final response = await http
-          .delete(url, headers: _getHeaders(token: token))
+          .delete(url,
+              headers: _getHeaders(token: token),
+              body: body == null ? null : jsonEncode(body))
           .timeout(ApiConstants.connectionTimeout);
 
       return _handleResponse(response);
@@ -130,6 +136,10 @@ class ApiService {
 
   /// Handle HTTP response
   ApiResponse _handleResponse(http.Response response) {
+    // "204 No Content" succeeds without a body.
+    if (response.statusCode == 204) {
+      return ApiResponse(success: true, message: 'Request successful', data: null, statusCode: 204);
+    }
     try {
       final dynamic responseData = jsonDecode(response.body);
 
@@ -218,6 +228,39 @@ class ApiService {
         'phone_number': phone,
         'otp_code': otp, 
       },
+    );
+  }
+
+  /// Activate an account from the SMS link: the link's token AND the password.
+  Future<ApiResponse> activateWithLink({
+    required String token,
+    required String password,
+  }) async {
+    return await post(
+      ApiConstants.activateConfirmEndpoint,
+      body: {'token': token, 'password': password},
+    );
+  }
+
+  /// For an account that is not active yet: password first, then a new code by SMS.
+  Future<ApiResponse> resendActivationCode({
+    required String username,
+    required String password,
+  }) async {
+    return await post(
+      ApiConstants.activateResendEndpoint,
+      body: {'username': username, 'password': password},
+    );
+  }
+
+  /// Registration finished without the code: text the verify link (password first).
+  Future<ApiResponse> sendActivationLink({
+    required String username,
+    required String password,
+  }) async {
+    return await post(
+      ApiConstants.activateSendLinkEndpoint,
+      body: {'username': username, 'password': password},
     );
   }
 
@@ -343,7 +386,7 @@ class ApiService {
   /// Submit survey response
   Future<ApiResponse> submitSurveyResponse({
     required int surveyId,
-    required Map<String, String> responses,
+    required Map<String, dynamic> responses,
     required String appName,
     required bool isComplete,
     String? token,
@@ -409,6 +452,18 @@ class ApiService {
         'device_name': deviceName ?? '',
         'device_id': deviceId ?? '',
       },
+    );
+  }
+
+  /// Stop push notifications to this phone, for example at logout
+  Future<ApiResponse> unregisterDeviceToken({
+    required String token,
+    required String accessToken,
+  }) async {
+    return await delete(
+      ApiConstants.deviceTokenEndpoint,
+      token: accessToken,
+      body: {'token': token},
     );
   }
 

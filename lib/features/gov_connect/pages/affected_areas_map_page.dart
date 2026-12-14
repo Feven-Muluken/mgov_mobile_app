@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:mgov_apps/core/auth/user_session.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 
 // Initial location centered on Bahir Dar (approximate coordinates based on the image)
@@ -109,11 +110,16 @@ class _AffectedAreasMapPageState extends State<AffectedAreasMapPage> {
       ),
       centerTitle: false,
       actions: [
-        IconButton(
-          icon: const Icon(Icons.bookmark_border, color: Colors.grey),
-          onPressed: () {
-            // Handle bookmark action
-          },
+        FutureBuilder<bool>(
+          future: UserSession.isLoggedIn(),
+          builder: (context, snapshot) => snapshot.data != true
+              ? const SizedBox.shrink()
+              : IconButton(
+                icon: const Icon(Icons.bookmark_border, color: Colors.grey),
+                onPressed: () {
+                  // Handle bookmark action
+                },
+              ),
         ),
       ],
     );
